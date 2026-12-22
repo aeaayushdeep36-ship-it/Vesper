@@ -499,6 +499,7 @@ function VesperDarkroomApp(): JSX.Element {
           pointerRef={pointerRef}
           lens={lens}
           hasLoadedPhoto={photo !== null && analysis !== null}
+          photoDataUrl={photo?.dataUrl ?? null}
           isAnalyzing={isAnalyzing}
           isDragActive={isDragActive}
           error={error}

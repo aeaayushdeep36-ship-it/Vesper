@@ -16,6 +16,7 @@ export interface DarkroomStoryProps {
   pointerRef: React.MutableRefObject<{ x: number; y: number; down: number }>;
   lens: AcousticLens;
   hasLoadedPhoto: boolean;
+  photoDataUrl?: string | null;
   isAnalyzing: boolean;
   isDragActive: boolean;
   error: string | null;
@@ -32,6 +33,7 @@ export function DarkroomStory({
   pointerRef,
   lens,
   hasLoadedPhoto,
+  photoDataUrl,
   isAnalyzing,
   isDragActive,
   error,
@@ -42,6 +44,7 @@ export function DarkroomStory({
 }: DarkroomStoryProps): JSX.Element {
   const storyRootRef = useRef<HTMLDivElement | null>(null);
   const [activeAct, setActiveAct] = useState<number>(0);
+  const [revealedActs, setRevealedActs] = useState<ReadonlySet<number>>(() => new Set([0]));
   const [activeStemIdx, setActiveStemIdx] = useState<number>(1);
   const [hearLightOn, setHearLightOn] = useState<boolean>(false);
   const [playgroundChip, setPlaygroundChip] = useState<{
@@ -63,6 +66,12 @@ export function DarkroomStory({
 
       const state = computeActState(progress);
       setActiveAct((prev) => (prev === state.actIndex ? prev : state.actIndex));
+      setRevealedActs((prev) => {
+        if (prev.has(state.actIndex)) return prev;
+        const next = new Set(prev);
+        next.add(state.actIndex);
+        return next;
+      });
 
       if (state.actIndex === 2) {
         const stemBeat = Math.min(3, Math.floor(state.localProgress * 4));
@@ -174,7 +183,6 @@ export function DarkroomStory({
         >
           <span className="dk-wordmark__stack">
             <span className="dk-wordmark__name">VESPER</span>
-            <span className="dk-wordmark__sub">OPUS 01 · OPTICAL AUDIO INSTRUMENT</span>
           </span>
         </button>
 
@@ -201,24 +209,20 @@ export function DarkroomStory({
         </div>
       </header>
 
-      {/* Stripe Press-style 5-Tick Vertical Progress Rail */}
-      <nav className="dk-tick-rail" aria-label="Story chapters">
+      {/* Subtle 5-dot vertical chapter indicator */}
+      <nav className="dk-chapter-dots" aria-label="Story chapters">
         {STORY_ACTS.map((act) => {
           const isActive = activeAct === act.index;
           return (
             <button
               key={act.id}
               type="button"
-              className={`dk-tick-btn${isActive ? ' is-active' : ''}`}
+              className={`dk-chapter-dot${isActive ? ' is-active' : ''}`}
               onClick={() => jumpToAct(act.index)}
               aria-label={`Jump to Act ${act.code}: ${act.label}`}
               aria-current={isActive ? 'step' : undefined}
-            >
-              <span className="dk-tick-bar" aria-hidden="true" />
-              <span className="dk-tick-code">
-                {isActive ? `${act.code} / ${act.label}` : act.code}
-              </span>
-            </button>
+              title={act.railLabel ?? act.label}
+            />
           );
         })}
       </nav>
@@ -226,19 +230,27 @@ export function DarkroomStory({
       {/* ACT 1 — THE APERTURE (150svh) */}
       <section
         id="act-aperture"
-        className="dk-act dk-act--1"
+        className={`dk-act dk-act--1${revealedActs.has(0) ? ' is-revealed' : ''}`}
         style={{ height: '150svh' }}
         aria-label="Act 1: The Aperture"
       >
         <div className="dk-act-stage dk-grid">
           <div className="dk-act1-headline">
             <h1 className="dk-display dk-hero-title">
-              <span className="dk-kinetic-line dk-shear-left">HEAR WHAT</span>
+              <span className="dk-kinetic-line dk-shear-left">
+                <span className="dk-reveal-mask">
+                  <span className="dk-reveal-word dk-delay-1">HEAR WHAT</span>
+                </span>
+              </span>
               <span className="dk-kinetic-line dk-shear-right">
-                LIGHT <em className="dk-splice">remembers.</em>
+                <span className="dk-reveal-mask">
+                  <span className="dk-reveal-word dk-delay-2">LIGHT</span>
+                </span>{' '}
+                <span className="dk-splice-write dk-delay-3">
+                  <em className="dk-splice">remembers.</em>
+                </span>
               </span>
             </h1>
-            <p className="dk-hero-caption">AN OPTICAL PHOTO-TO-AUDIO INSTRUMENT</p>
           </div>
 
           <div className="dk-act1-bottom">
@@ -282,13 +294,6 @@ export function DarkroomStory({
                 + Take Photo
               </button>
             </div>
-
-            <div className="dk-act1-footer">
-              <span className="dk-mono-meta">
-                OPTICAL FREQUENCY MAPPING · SPECTRAL HARMONICS · DROP IMAGE TO TRANSLATE
-              </span>
-              <span className="dk-mono-meta">LOCAL · STEREO 48KHZ</span>
-            </div>
           </div>
         </div>
       </section>
@@ -296,23 +301,29 @@ export function DarkroomStory({
       {/* ACT 2 — REFRACTION (200svh) */}
       <section
         id="act-refraction"
-        className="dk-act dk-act--2"
+        className={`dk-act dk-act--2${revealedActs.has(1) ? ' is-revealed' : ''}`}
         style={{ height: '200svh' }}
         aria-label="Act 2: Refraction"
       >
         <div className="dk-act-stage dk-grid">
-          <p className="dk-eyebrow dk-act2-eyebrow">02 / 05 · REFRACTION</p>
+          <p className="dk-eyebrow dk-act2-eyebrow dk-fade-drift">02 / 05 · REFRACTION</p>
 
           <div className="dk-act2-copy">
             <h2 className="dk-display dk-act-title">
-              <span className="dk-kinetic-line">COLOR</span>
               <span className="dk-kinetic-line">
-                <em className="dk-splice">becomes</em> CHORD.
+                <span className="dk-reveal-mask">
+                  <span className="dk-reveal-word dk-delay-1">COLOR</span>
+                </span>
+              </span>
+              <span className="dk-kinetic-line">
+                <span className="dk-splice-write dk-delay-2">
+                  <em className="dk-splice">becomes</em>
+                </span>{' '}
+                <span className="dk-reveal-mask">
+                  <span className="dk-reveal-word dk-delay-3">CHORD.</span>
+                </span>
               </span>
             </h2>
-            <p className="dk-micro-note">
-              24 vertical scan slices · luminance to harmony
-            </p>
           </div>
 
           <div className="dk-act2-ruler-wrap" aria-hidden="true">
@@ -338,22 +349,38 @@ export function DarkroomStory({
       {/* ACT 3 — THE FOUR STEMS (220svh) */}
       <section
         id="act-stems"
-        className="dk-act dk-act--3"
+        className={`dk-act dk-act--3${revealedActs.has(2) ? ' is-revealed' : ''}`}
         style={{ height: '220svh' }}
         aria-label="Act 3: The Four Stems"
       >
         <div className="dk-act-stage dk-grid dk-act3-stage">
-          <p className="dk-eyebrow dk-act3-eyebrow">03 / 05 · THE FOUR STEMS</p>
+          <div className="dk-act3-header dk-fade-drift">
+            <p className="dk-eyebrow dk-act3-eyebrow">
+              <span className="dk-eyebrow-dot" aria-hidden="true" />
+              <span>03 / 05 · THE FOUR STEMS</span>
+            </p>
+            <span className="dk-act3-header__rule" aria-hidden="true" />
+            <span className="dk-act3-header__tag">VESPER — ACT III</span>
+          </div>
 
           <div className="dk-act3-left">
             <h2 className="dk-display dk-act3-title">
-              <span className="dk-kinetic-line">FOUR</span>
               <span className="dk-kinetic-line">
-                <em className="dk-splice">living</em>
+                <span className="dk-reveal-mask">
+                  <span className="dk-reveal-word dk-delay-1">FOUR</span>
+                </span>
               </span>
-              <span className="dk-kinetic-line">VOICES.</span>
+              <span className="dk-kinetic-line">
+                <span className="dk-splice-write dk-delay-2">
+                  <em className="dk-splice">living</em>
+                </span>
+              </span>
+              <span className="dk-kinetic-line">
+                <span className="dk-reveal-mask">
+                  <span className="dk-reveal-word dk-delay-3">VOICES.</span>
+                </span>
+              </span>
             </h2>
-            <p className="dk-micro-note">Select a voice to audition</p>
           </div>
 
           <div className="dk-act3-right">
@@ -375,7 +402,9 @@ export function DarkroomStory({
                       {stem.indexCode}
                     </span>
                     <span className="dk-stem-row__name">{stem.label}</span>
+                    <span className="dk-stem-row__leader" aria-hidden="true" />
                     <span className="dk-stem-row__poetic">{stem.poeticRole}</span>
+                    <span className="dk-stem-row__leader" aria-hidden="true" />
                     <span className="dk-stem-row__freq">{stem.freqTag}</span>
                     <span className="dk-stem-row__meter" aria-hidden="true">
                       <span className="dk-stem-row__meter-fill" />
@@ -391,18 +420,24 @@ export function DarkroomStory({
       {/* ACT 4 — LENSES & TOUCH-TO-HEAR (160svh) */}
       <section
         id="act-lenses"
-        className="dk-act dk-act--4"
+        className={`dk-act dk-act--4${revealedActs.has(3) ? ' is-revealed' : ''}`}
         style={{ height: '160svh' }}
         aria-label="Act 4: Lenses and Touch-to-Hear"
       >
         <div className="dk-act-stage dk-grid dk-act4-stage">
-          <p className="dk-eyebrow dk-act4-eyebrow">04 / 05 · LENSES &amp; TOUCH</p>
+          <p className="dk-eyebrow dk-act4-eyebrow dk-fade-drift">04 / 05 · LENSES &amp; TOUCH</p>
 
           <div className="dk-act4-left">
             <h2 className="dk-display dk-act-title">
-              <span className="dk-kinetic-line">TUNE THE</span>
               <span className="dk-kinetic-line">
-                <em className="dk-splice">glass.</em>
+                <span className="dk-reveal-mask">
+                  <span className="dk-reveal-word dk-delay-1">TUNE THE</span>
+                </span>
+              </span>
+              <span className="dk-kinetic-line">
+                <span className="dk-splice-write dk-delay-2">
+                  <em className="dk-splice">glass.</em>
+                </span>
               </span>
             </h2>
 
@@ -439,6 +474,15 @@ export function DarkroomStory({
             <div className="dk-playground-corner dk-playground-corner--bl" />
             <div className="dk-playground-corner dk-playground-corner--br" />
 
+            {photoDataUrl ? (
+              <img
+                src={photoDataUrl}
+                alt="Selected photograph preview"
+                className="dk-playground-photo"
+                draggable={false}
+              />
+            ) : null}
+
             <span className="dk-playground-badge">9:16 · TOUCH TO HEAR</span>
 
             {playgroundChip ? (
@@ -465,13 +509,13 @@ export function DarkroomStory({
       {/* ACT 5 — THE OPEN CHAMBER (120svh) */}
       <section
         id="act-chamber"
-        className="dk-act dk-act--5"
+        className={`dk-act dk-act--5${revealedActs.has(4) ? ' is-revealed' : ''}`}
         style={{ height: '120svh' }}
         aria-label="Act 5: The Open Chamber"
       >
         <div className="dk-act-stage dk-grid">
           <div className={`dk-chamber-portal${isDragActive ? ' is-drag-active' : ''}`}>
-            <p className="dk-eyebrow">05 / 05 · THE OPEN CHAMBER</p>
+            <p className="dk-eyebrow dk-fade-drift">05 / 05 · THE OPEN CHAMBER</p>
             <h2 className="dk-display dk-act-title">
               {isDragActive ? (
                 <>
@@ -483,7 +527,12 @@ export function DarkroomStory({
                 </>
               ) : (
                 <>
-                  ENTER THE <em className="dk-splice">chamber.</em>
+                  <span className="dk-reveal-mask">
+                    <span className="dk-reveal-word dk-delay-1">ENTER THE</span>
+                  </span>{' '}
+                  <span className="dk-splice-write dk-delay-2">
+                    <em className="dk-splice">chamber.</em>
+                  </span>
                 </>
               )}
             </h2>

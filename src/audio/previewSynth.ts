@@ -195,11 +195,11 @@ class PreUploadPreviewSynth {
       src.buffer = buf;
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(2200, now);
-      bp.frequency.exponentialRampToValueAtTime(4800, now + 1.2);
-      bp.Q.value = 1.8;
+      bp.frequency.setValueAtTime(520, now);
+      bp.frequency.exponentialRampToValueAtTime(1150, now + 1.2);
+      bp.Q.value = 0.75;
       master.gain.setValueAtTime(0.0001, now);
-      master.gain.exponentialRampToValueAtTime(0.18, now + 0.25);
+      master.gain.exponentialRampToValueAtTime(0.11, now + 0.3);
       master.gain.exponentialRampToValueAtTime(0.0001, now + 1.38);
       src.connect(bp);
       bp.connect(master);
@@ -272,15 +272,17 @@ class PreUploadPreviewSynth {
     const now = this.ctx.currentTime;
     const clampedX = Math.min(1, Math.max(0, nx));
     const clampedY = Math.min(1, Math.max(0, ny));
-    // Pentatonic-ish continuous harmonic mapping
-    const baseMidi = 50 + (1 - clampedY) * 24;
+    // Warm quantized D-major pentatonic steps for pleasant touch-to-hear phrasing
+    const pentatonic = [50, 52, 54, 57, 59, 62, 64, 66, 69, 71, 74] as const;
+    const noteIdx = Math.min(pentatonic.length - 1, Math.max(0, Math.floor((1 - clampedY) * pentatonic.length)));
+    const baseMidi = pentatonic[noteIdx] ?? 62;
     const freq = 440 * Math.pow(2, (baseMidi - 69) / 12);
     const cutoff =
       lens === 'nocturne'
-        ? 420 + clampedX * 1200
+        ? 420 + clampedX * 1050
         : lens === 'prism'
-          ? 1200 + clampedX * 4200
-          : 750 + clampedX * 2600;
+          ? 980 + clampedX * 2600
+          : 680 + clampedX * 1800;
 
     this.playgroundOsc.frequency.setTargetAtTime(freq, now, 0.03);
     this.playgroundHarmOsc.frequency.setTargetAtTime(

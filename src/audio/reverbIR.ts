@@ -54,31 +54,50 @@ function synthesizeChannel(
   const out = new Float32Array(length);
   const rand = createMulberry32(seed);
 
-  const earlyWindowSamples = Math.min(length, Math.round(sampleRate * 0.08));
+  const earlyWindowSamples = Math.min(length, Math.round(sampleRate * 0.095));
   const tapGain = new Float32Array(earlyWindowSamples);
+  const fadeInSamples = Math.max(1, Math.round(sampleRate * 0.02));
 
+  // Soft diffused early clusters (avoids metallic slap)
   for (let t = 0; t < EARLY_TAP_DELAYS_SEC.length; t++) {
     const baseSec = EARLY_TAP_DELAYS_SEC[t];
     if (baseSec === undefined) continue;
-    const tapIndex = Math.round((baseSec + tapOffsetSec) * sampleRate);
-    if (tapIndex >= 0 && tapIndex < earlyWindowSamples) {
-      const sign = t % 2 === 0 ? 1 : -1;
-      const amplitude = 0.65 * Math.pow(0.84, t);
-      tapGain[tapIndex] = (tapGain[tapIndex] ?? 0) + sign * amplitude;
+    const center = Math.round((baseSec + tapOffsetSec) * sampleRate);
+    const amplitude = 0.28 * Math.pow(0.84, t);
+    const spread = Math.max(1, Math.round(sampleRate * 0.002));
+    for (let k = -spread; k <= spread; k++) {
+      const idx = center + k;
+      if (idx >= 0 && idx < earlyWindowSamples) {
+        const w = Math.cos((k / spread) * Math.PI * 0.5);
+        const sign = (t + k) % 2 === 0 ? 1 : -1;
+        tapGain[idx] = (tapGain[idx] ?? 0) + sign * amplitude * w * 0.16;
+      }
     }
   }
 
+  // 1-pole highpass coefficient (~160 Hz) removes sub-bass mud from the reverb tail
+  const hpAlpha = Math.exp((-2 * Math.PI * 160) / sampleRate);
+  let hpPrevIn = 0;
+  let hpPrevOut = 0;
   let lpState = 0;
+
   for (let i = 0; i < length; i++) {
     const progress = i / length;
-    const envelope = Math.pow(1 - progress, decay);
+    const fadeIn =
+      i < fadeInSamples ? 0.5 - 0.5 * Math.cos((i / fadeInSamples) * Math.PI) : 1;
+    const envelope = Math.pow(1 - progress, decay) * fadeIn;
     const white = rand() * 2 - 1;
     const earlyTap = i < earlyWindowSamples ? (tapGain[i] ?? 0) : 0;
-    const raw = (white * 0.65 + earlyTap) * envelope;
+    const raw = (white * 0.62 + earlyTap) * envelope;
 
-    // 1-pole low-pass damping filter: progressively warms high frequencies in the tail
-    const alpha = 0.42 - 0.22 * progress;
-    lpState = lpState + alpha * (raw - lpState);
+    // Gentle highpass to keep deep bass clean and punchy
+    const hpOut = hpAlpha * (hpPrevOut + raw - hpPrevIn);
+    hpPrevIn = raw;
+    hpPrevOut = hpOut;
+
+    // Progressive low-pass damping: silky darkroom wood/hall tail
+    const alpha = 0.26 - 0.16 * progress;
+    lpState = lpState + alpha * (hpOut - lpState);
     out[i] = lpState;
   }
 

@@ -16,7 +16,7 @@ app.set('trust proxy', 1);
 app.disable('x-powered-by');
 
 app.use(securityHeaders);
-app.use(express.json({ limit: '200kb' }));
+app.use(express.json({ limit: '260kb' }));
 
 // Graceful JSON parse / payload-size errors
 app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {

@@ -111,6 +111,10 @@ export function PublishSheet({
   const handlePublish = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     if (isPublishing) return;
+    if (photo.byteSize > 150 * 1024) {
+      setError('This photo is over 150 KB for cloud links. You can still export WAV, PNG, or video locally.');
+      return;
+    }
     setIsPublishing(true);
     setError(null);
 

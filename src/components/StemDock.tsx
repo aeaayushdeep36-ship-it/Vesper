@@ -301,9 +301,14 @@ export function StemDock({
     syncCanvasSize();
 
     let observer: ResizeObserver | null = null;
+    let resizeRafId = 0;
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(() => {
-        syncCanvasSize();
+        if (resizeRafId) return;
+        resizeRafId = window.requestAnimationFrame(() => {
+          resizeRafId = 0;
+          syncCanvasSize();
+        });
       });
       observer.observe(canvas);
     }
@@ -311,6 +316,9 @@ export function StemDock({
     window.addEventListener('resize', syncCanvasSize);
 
     return () => {
+      if (resizeRafId) {
+        window.cancelAnimationFrame(resizeRafId);
+      }
       observer?.disconnect();
       window.removeEventListener('resize', syncCanvasSize);
     };

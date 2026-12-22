@@ -83,6 +83,14 @@ export function DarkroomStudio({
     air: null,
     shimmer: null,
   });
+  const sideMeterRefs = useRef<Record<StemRole, HTMLSpanElement | null>>({
+    sub: null,
+    chord: null,
+    air: null,
+    shimmer: null,
+  });
+  const spectrumBarRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const scanTickRefs = useRef<Array<HTMLSpanElement | null>>([]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -97,20 +105,43 @@ export function DarkroomStudio({
   const [isScrubbingRuler, setIsScrubbingRuler] = useState<boolean>(false);
   const [cameraOpen, setCameraOpen] = useState<boolean>(false);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
+  const [imgFailed, setImgFailed] = useState<boolean>(false);
 
   const keySig = formatKeySignature(analysis.recipe.rootMidi, analysis.recipe.mode);
   const lensIndex = lensToIndex(lens);
+
+  useEffect(() => {
+    setProbeState(null);
+    setActiveSlice(0);
+    setImgFailed(false);
+    setCameraOpen(false);
+  }, [photo.dataUrl]);
 
   // Measure mobile deck height via ResizeObserver so StatusToast never overlaps controls
   useEffect(() => {
     const el = deckRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
+    let rafId = 0;
+    let lastHeight = -1;
     const ro = new ResizeObserver((entries) => {
-      const h = entries[0]?.contentRect.height ?? 248;
-      document.documentElement.style.setProperty('--mobile-deck-h', `${Math.round(h)}px`);
+      const nextHeight = Math.round(entries[0]?.contentRect.height ?? 248);
+      if (nextHeight === lastHeight) return;
+      lastHeight = nextHeight;
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+      }
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        document.documentElement.style.setProperty('--mobile-deck-h', `${nextHeight}px`);
+      });
     });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+      }
+      ro.disconnect();
+    };
   }, []);
 
   // 60fps GPU-only scanline + play-disc amplitude pulse + vertical meter bars
@@ -148,19 +179,44 @@ export function DarkroomStudio({
         );
       }
 
-      // GPU scaleY() stem meters (zero layout reflow)
+      // GPU scaleY() stem meters + side-by-side live level strips (zero layout reflow)
       const now = performance.now() * 0.004;
       DARKROOM_STEMS.forEach((stem, idx) => {
-        const bar = meterRefs.current[stem.role];
-        if (!bar) return;
         const level = stemLevels[stem.role] / 100;
         const isMuted = mutedStems[stem.role];
         const liveBounce =
           isAudioPlaying && !isMuted
             ? Math.min(1, level * (0.65 + rms * 0.45 + 0.1 * Math.sin(now + idx * 1.4)))
-            : level * 0.18;
-        bar.style.transform = `scaleY(${(isMuted ? 0.04 : liveBounce).toFixed(3)})`;
+            : level * 0.22;
+        const val = isMuted ? 0.04 : liveBounce;
+        const bar = meterRefs.current[stem.role];
+        if (bar) {
+          bar.style.transform = `scaleY(${level.toFixed(3)})`;
+        }
+        const side = sideMeterRefs.current[stem.role];
+        if (side) {
+          side.style.transform = `scaleY(${val.toFixed(3)})`;
+        }
       });
+
+      // Live vertical waveform ticks along the amber scanline & bottom spectrum bars
+      for (let i = 0; i < 24; i += 1) {
+        const sample = Math.abs(((waveBuf[i * 10] ?? 128) - 128) / 128);
+        const sVal = isAudioPlaying
+          ? Math.min(1, 0.14 + sample * 2.2 + 0.16 * Math.abs(Math.sin(now * 1.2 + i * 0.55)))
+          : 0.14 + 0.1 * Math.abs(Math.sin(i * 0.72));
+        const spec = spectrumBarRefs.current[i];
+        if (spec) {
+          spec.style.transform = `scaleY(${sVal.toFixed(3)})`;
+        }
+        const tick = scanTickRefs.current[i];
+        if (tick) {
+          const wScale = isAudioPlaying
+            ? Math.min(1, 0.22 + sample * 2.4 + 0.2 * Math.abs(Math.cos(now + i * 0.8)))
+            : 0.22 + 0.18 * Math.abs(Math.sin(i * 0.9));
+          tick.style.transform = `scaleX(${wScale.toFixed(3)})`;
+        }
+      }
 
       rafId = window.requestAnimationFrame(tick);
     };
@@ -314,8 +370,10 @@ export function DarkroomStudio({
           <span className="dk-studio-wordmark">Vesper</span>
 
           <div className="dk-studio-topbar__meta">
+            <span className="dk-studio-topbar__kicker">VESPER // PHOTO-TO-SOUND STUDIO</span>
             <span className="dk-mono-slice">
-              {`SLICE ${String(activeSlice + 1).padStart(2, '0')} / ${SPATIAL_SLICE_COUNT}`}
+              <span className="dk-eyebrow-dot" aria-hidden="true" />
+              {`48 KHZ · SLICE ${String(activeSlice + 1).padStart(2, '0')} / ${SPATIAL_SLICE_COUNT}`}
             </span>
           </div>
 
@@ -371,18 +429,43 @@ export function DarkroomStudio({
                 />
                 <div className="dk-camera-thirds" aria-hidden="true" />
               </div>
+            ) : imgFailed ? (
+              <div className="dk-print-fallback" role="alert">
+                <p>Could not display that photo.</p>
+                <button
+                  type="button"
+                  className="dk-pill dk-pill--subtle"
+                  onClick={onTriggerUpload}
+                >
+                  Choose another
+                </button>
+              </div>
             ) : (
               <>
                 <img
+                  key={`${photo.width}x${photo.height}-${photo.byteSize}-${photo.dataUrl.slice(-24)}`}
                   src={photo.dataUrl}
                   alt={photo.caption.trim() || 'Developed photograph in Vesper darkroom'}
                   className="dk-print-img"
                   draggable={false}
+                  onError={() => setImgFailed(true)}
                 />
 
-                {/* L2: 1px Warm Amber Optical Scan Hairline */}
+                {/* L2: 1.5px Warm Amber Optical Scan Hairline + Waveform Tick Spine */}
                 <div className="dk-scan-layer" aria-hidden="true">
-                  <div ref={scanlineRef} className="dk-scan-hairline" />
+                  <div ref={scanlineRef} className="dk-scan-hairline">
+                    <div className="dk-scan-spine">
+                      {RULER_INDICES.map((idx) => (
+                        <span
+                          key={idx}
+                          ref={(el) => {
+                            scanTickRefs.current[idx] = el;
+                          }}
+                          className="dk-scan-spine__tick"
+                        />
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
                 {/* L3: 44px Leica Optical Reticle + Floating Liquid Glass Chip */}
@@ -493,6 +576,10 @@ export function DarkroomStudio({
                 <span>12</span>
                 <span>18</span>
                 <span>24</span>
+              </div>
+              <div className="dk-studio-ruler__meta" aria-hidden="true">
+                <span>OPTICAL SCANNER</span>
+                <span>{`${keySig} · ${analysis.bpm} BPM`}</span>
               </div>
             </div>
           )}
@@ -638,17 +725,27 @@ export function DarkroomStudio({
                     {pctToDbLabel(level)}
                   </span>
 
-                  <div className="dk-fader-well">
-                    <span
-                      ref={(el) => {
-                        meterRefs.current[stem.role] = el;
-                      }}
-                      className="dk-fader-meter"
-                    />
+                  <div className="dk-fader-well-group">
+                    <div className="dk-fader-well">
+                      <span
+                        ref={(el) => {
+                          meterRefs.current[stem.role] = el;
+                        }}
+                        className="dk-fader-meter"
+                      />
+                    </div>
+                    <div className="dk-fader-side-vu" aria-hidden="true">
+                      <span
+                        ref={(el) => {
+                          sideMeterRefs.current[stem.role] = el;
+                        }}
+                        className="dk-fader-side-vu__fill"
+                      />
+                    </div>
                   </div>
 
                   <span
-                    className="dk-fader-cap"
+                    className={`dk-fader-cap${isDragging ? ' is-dragging' : ''}`}
                     style={{ bottom: `calc(${level}% - 7px)` }}
                     aria-hidden="true"
                   />
@@ -687,6 +784,25 @@ export function DarkroomStudio({
             {error}
           </p>
         ) : null}
+
+        {/* Desktop Live Optical Harmonics Strip */}
+        <div className="dk-console-spectrum" aria-hidden="true">
+          <div className="dk-console-spectrum__bars">
+            {RULER_INDICES.map((i) => (
+              <span
+                key={i}
+                ref={(el) => {
+                  spectrumBarRefs.current[i] = el;
+                }}
+                className="dk-console-spectrum__bar"
+              />
+            ))}
+          </div>
+          <div className="dk-console-spectrum__meta">
+            <span>OPTICAL HARMONICS</span>
+            <span>{`${analysis.kelvinEstimate}K · 48KHZ`}</span>
+          </div>
+        </div>
 
         <p className="dk-console-shortcuts">
           Space Play · ←/→ Slice · 1–3 Lens · E Export

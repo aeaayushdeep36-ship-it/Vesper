@@ -5,6 +5,7 @@ export interface StoryActDefinition {
   index: number;
   code: string;
   label: string;
+  railLabel?: string;
   heightSvh: number;
   start: number;
   end: number;
@@ -25,6 +26,7 @@ export const STORY_ACTS: readonly StoryActDefinition[] = [
     index: 0,
     code: '01',
     label: 'The Aperture',
+    railLabel: 'RESONANCE',
     heightSvh: 150,
     start: 0.0,
     end: ACT_BOUNDARIES[0],

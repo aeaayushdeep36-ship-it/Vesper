@@ -124,8 +124,8 @@ export async function compressImageFile(
   }
 
   try {
-    const dimensionSteps = [MAX_UPLOAD_DIMENSION, 800, 640];
-    const qualitySteps = [0.78, 0.72, 0.65];
+    const dimensionSteps = [MAX_UPLOAD_DIMENSION, 800, 640, 512, 420];
+    const qualitySteps = [0.8, 0.72, 0.64, 0.54, 0.45];
     const mimeOrder: readonly ('image/webp' | 'image/jpeg')[] = [
       'image/webp',
       'image/jpeg',
@@ -146,7 +146,7 @@ export async function compressImageFile(
           maxDim
         );
         const qualities =
-          mimeType === 'image/jpeg' ? [0.8, 0.72, 0.65] : qualitySteps;
+          mimeType === 'image/jpeg' ? [0.82, 0.72, 0.62, 0.52, 0.44] : qualitySteps;
 
         for (const quality of qualities) {
           const blob = await encodeCandidate(
@@ -177,7 +177,7 @@ export async function compressImageFile(
       }
     }
 
-    if (smallest && smallest.blob.size <= 150 * 1024) {
+    if (smallest) {
       const dataUrl = await blobToDataUrl(smallest.blob);
       return {
         mimeType: smallest.mimeType,
@@ -189,7 +189,7 @@ export async function compressImageFile(
       };
     }
 
-    throw new Error('Could not compress this image under 140 KB.');
+    throw new Error('Could not encode this image for display.');
   } finally {
     bitmap.close();
   }

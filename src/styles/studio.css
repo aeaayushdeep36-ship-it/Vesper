@@ -58,12 +58,24 @@
 
 @media (min-width: 1024px) {
   .dk-studio-topbar__meta {
-    display: inline-flex;
-    align-items: center;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
   }
 }
 
+.dk-studio-topbar__kicker {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: var(--ink-faint);
+}
+
 .dk-mono-slice {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: 0.1em;
@@ -116,7 +128,7 @@
   max-height: calc(100% - 34px);
   border-radius: 10px;
   overflow: hidden;
-  background: var(--alu-well);
+  background: #140f0c;
   border: 1px solid color-mix(in srgb, var(--bezel-tint, #F2B463) 45%, rgba(242, 180, 99, 0.26));
   box-shadow:
     0 24px 72px rgba(0, 0, 0, 0.72),
@@ -128,7 +140,7 @@
 
 .dk-print-img {
   display: block;
-  max-width: 100%;
+  max-width: min(100%, 760px);
   max-height: calc(100dvh - 350px);
   width: auto;
   height: auto;
@@ -139,6 +151,21 @@
   .dk-print-img {
     max-height: calc(100dvh - 156px);
   }
+}
+
+.dk-print-fallback {
+  width: min(82vw, 420px);
+  min-height: 220px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
 
 /* L2: 1px Warm Amber Optical Scan Hairline */
@@ -168,10 +195,43 @@
   background: linear-gradient(
     180deg,
     rgba(242, 180, 99, 0.98),
-    rgba(244, 239, 232, 0.72) 50%,
+    rgba(255, 240, 214, 0.82) 50%,
     rgba(242, 180, 99, 0.98)
   );
-  box-shadow: 0 0 12px rgba(242, 180, 99, 0.75);
+  box-shadow: 0 0 12px rgba(242, 180, 99, 0.78);
+}
+
+.dk-scan-hairline::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffe7bf;
+  box-shadow: 0 0 10px rgba(242, 180, 99, 0.95);
+}
+
+.dk-scan-spine {
+  position: absolute;
+  top: 6%;
+  bottom: 6%;
+  left: -14px;
+  width: 29px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
+}
+
+.dk-scan-spine__tick {
+  width: 100%;
+  height: 1px;
+  background: rgba(242, 180, 99, 0.56);
+  transform-origin: center;
+  will-change: transform;
 }
 
 /* L3: Concentric Calibrated Leica Optical Reticle + Floating Liquid Glass Chip */
@@ -291,11 +351,21 @@
 .dk-studio-ruler__labels {
   display: flex;
   justify-content: space-between;
-  margin-top: 3px;
+  margin-top: 4px;
   font-family: var(--font-mono);
   font-size: 9px;
   color: var(--ink-faint);
   font-variant-numeric: tabular-nums;
+}
+
+.dk-studio-ruler__meta {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 5px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: rgba(244, 239, 232, 0.34);
 }
 
 /* Inline Live Camera Viewfinder */
@@ -343,7 +413,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+  padding: 20px 16px calc(14px + env(safe-area-inset-bottom, 0px));
   background: linear-gradient(180deg, rgba(28, 20, 15, 0.84), rgba(16, 12, 10, 0.92));
   backdrop-filter: var(--glass-blur);
   border-top: 1px solid rgba(242, 180, 99, 0.28);
@@ -505,12 +575,24 @@
   left: 3px;
   width: calc((100% - 6px) / 3);
   border-radius: 999px;
-  background: linear-gradient(180deg, rgba(64, 42, 26, 0.9), rgba(35, 23, 16, 0.95));
-  border: 1px solid rgba(242, 180, 99, 0.55);
-  box-shadow: inset 0 1px 0 rgba(244, 239, 232, 0.14);
+  background: linear-gradient(180deg, rgba(64, 42, 26, 0.92), rgba(35, 23, 16, 0.96));
+  border: 1px solid rgba(242, 180, 99, 0.62);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 215, 0.18);
   transform: translateX(calc(var(--lens-index, 0) * 100%));
   transition: transform 220ms var(--ease-darkroom);
   pointer-events: none;
+}
+
+.dk-lens-capsule__thumb::after {
+  content: '';
+  position: absolute;
+  left: 32%;
+  right: 32%;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 99px;
+  background: var(--accent-amber);
+  box-shadow: 0 0 8px rgba(242, 180, 99, 0.9);
 }
 
 .dk-lens-capsule__btn {
@@ -601,15 +683,22 @@
   right: 3px;
 }
 
+.dk-fader-well-group {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 5px;
+  height: 100%;
+}
+
 .dk-fader-well {
   position: relative;
-  width: 8px;
+  width: 7px;
   height: 100%;
   border-radius: 999px;
   background: #080605;
   box-shadow:
     inset 0 2px 6px rgba(0, 0, 0, 0.9),
-    0 0 0 1px rgba(244, 239, 232, 0.08);
+    0 0 0 1px rgba(244, 239, 232, 0.1);
   overflow: hidden;
 }
 
@@ -619,7 +708,32 @@
   transform-origin: bottom center;
   transform: scaleY(0.5);
   background: linear-gradient(0deg, #b86822, #f5bc6e 75%, #ffe6be);
-  box-shadow: 0 0 10px rgba(242, 180, 99, 0.6);
+  box-shadow: 0 0 10px rgba(242, 180, 99, 0.55);
+  will-change: transform;
+}
+
+.dk-fader-side-vu {
+  display: none;
+  position: relative;
+  width: 3px;
+  height: 100%;
+  border-radius: 99px;
+  background: rgba(244, 239, 232, 0.08);
+  overflow: hidden;
+}
+
+@media (min-width: 1024px) {
+  .dk-fader-side-vu {
+    display: block;
+  }
+}
+
+.dk-fader-side-vu__fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: bottom center;
+  transform: scaleY(0.25);
+  background: linear-gradient(0deg, #9a541a, #f2b463 82%, #fff0d4);
   will-change: transform;
 }
 
@@ -628,7 +742,7 @@
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  width: 30px;
+  width: 32px;
   height: 15px;
   border-radius: 4px;
   background:
@@ -643,6 +757,14 @@
     0 5px 12px rgba(0, 0, 0, 0.72),
     inset 0 1px 0 rgba(255, 240, 215, 0.5);
   pointer-events: none;
+}
+
+.dk-fader-cap.is-dragging {
+  border-color: rgba(255, 238, 208, 0.85);
+  box-shadow:
+    0 0 14px rgba(242, 180, 99, 0.5),
+    0 5px 12px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 245, 224, 0.65);
 }
 
 .dk-fader-cap::after {
@@ -724,10 +846,54 @@
   color: var(--bg-obsidian);
 }
 
+.dk-console-spectrum {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .dk-console-spectrum {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: auto;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(244, 239, 232, 0.08);
+    background: rgba(10, 8, 7, 0.55);
+  }
+}
+
+.dk-console-spectrum__bars {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  height: 26px;
+  gap: 2px;
+}
+
+.dk-console-spectrum__bar {
+  flex: 1;
+  height: 100%;
+  border-radius: 1px;
+  background: linear-gradient(0deg, rgba(201, 122, 43, 0.45), rgba(242, 180, 99, 0.92));
+  transform-origin: bottom center;
+  transform: scaleY(0.2);
+  will-change: transform;
+}
+
+.dk-console-spectrum__meta {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: var(--ink-faint);
+}
+
 .dk-console-shortcuts {
   display: none;
-  margin: auto 0 0;
-  padding-top: 12px;
+  margin: 0;
+  padding-top: 10px;
   border-top: 1px solid var(--hairline);
   font-family: var(--font-mono);
   font-size: 10px;

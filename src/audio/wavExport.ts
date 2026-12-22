@@ -99,27 +99,66 @@ export async function renderRecipeToWav(
   const chordSwatch = recipe.swatches[1];
   const shimmerSwatch = recipe.swatches[3];
 
-  // Sub stem
+  const progressions = {
+    lydian: [
+      [0, 4, 11, 14],
+      [-3, 0, 7, 11],
+      [-5, 2, 7, 11],
+      [2, 4, 9, 14],
+    ],
+    sus2: [
+      [0, 2, 7, 14],
+      [-3, 2, 7, 12],
+      [-7, 0, 5, 12],
+      [-5, 2, 7, 14],
+    ],
+    dorian: [
+      [0, 3, 7, 10],
+      [-7, 0, 5, 9],
+      [-2, 2, 5, 10],
+      [-5, 2, 7, 10],
+    ],
+    minor9: [
+      [0, 3, 7, 14],
+      [-4, 0, 7, 12],
+      [-7, 0, 3, 10],
+      [-2, 2, 7, 10],
+    ],
+  } as const;
+  const bassOffsets = {
+    lydian: [0, -3, -5, 2],
+    sus2: [0, -3, -7, -5],
+    dorian: [0, -7, -2, -5],
+    minor9: [0, -4, -7, -2],
+  } as const;
+  const midiHz = (midi: number): number => 440 * Math.pow(2, (midi - 69) / 12);
+
+  // Sub stem (strictly dry so deep bass never muddies reverb)
   if (!subSwatch.muted) {
-    const subFreq = getSubFrequency(recipe.rootMidi);
     const subOsc = offline.createOscillator();
     subOsc.type = 'sine';
-    subOsc.frequency.setValueAtTime(subFreq, 0);
+    const baseSubHz = getSubFrequency(recipe.rootMidi);
+    subOsc.frequency.setValueAtTime(baseSubHz, 0);
+    const barDur = durationSec / 4;
+    for (let b = 0; b < 4; b++) {
+      const off = bassOffsets[recipe.mode][b] ?? 0;
+      const hz = midiHz(Math.max(33, recipe.rootMidi - 12 + off));
+      subOsc.frequency.setTargetAtTime(hz, b * barDur, 0.35);
+    }
     const subGain = offline.createGain();
-    subGain.gain.setValueAtTime(subSwatch.gain * 0.42, 0);
+    subGain.gain.setValueAtTime(subSwatch.gain * 0.28, 0);
     subOsc.connect(subGain);
     subGain.connect(dryGain);
-    subGain.connect(convolver);
     subOsc.start(0);
     subOsc.stop(durationSec);
   }
 
-  // Chord pad with spatial slice filter automation
+  // Chord pad with warm sine/triangle voices & slow 4-bar diatonic progression
   if (!chordSwatch.muted) {
     const chordFilter = offline.createBiquadFilter();
     chordFilter.type = 'lowpass';
-    chordFilter.Q.setValueAtTime(1.1, 0);
-    chordFilter.frequency.setValueAtTime(recipe.filterCutoffHz, 0);
+    chordFilter.Q.setValueAtTime(0.6, 0);
+    chordFilter.frequency.setValueAtTime(clamp(recipe.filterCutoffHz, 260, 3000), 0);
 
     const slices = recipe.slices;
     if (slices && slices.length > 0) {
@@ -128,22 +167,28 @@ export async function renderRecipeToWav(
         const s = slices[i];
         if (!s) continue;
         const targetHz = clamp(
-          recipe.filterCutoffHz * (0.62 + s.luminance * 0.88),
-          280,
-          4600
+          recipe.filterCutoffHz * (0.64 + s.luminance * 0.56),
+          260,
+          3200
         );
         chordFilter.frequency.linearRampToValueAtTime(targetHz, (i + 0.5) * stepSec);
       }
     }
 
     const chordGain = offline.createGain();
-    chordGain.gain.setValueAtTime(chordSwatch.gain * 0.24, 0);
+    chordGain.gain.setValueAtTime(chordSwatch.gain * 0.2, 0);
     const chordFreqs = getChordFrequencies(recipe.rootMidi, recipe.mode);
-    const detunes = [-7, 0, 5, 11];
+    const detunes = [-4.5, -1.5, 1.8, 4.8];
+    const barDur = durationSec / 4;
+    const modeProg = progressions[recipe.mode];
     for (let i = 0; i < chordFreqs.length; i++) {
       const osc = offline.createOscillator();
-      osc.type = i === 2 ? 'sawtooth' : 'triangle';
+      osc.type = i % 2 === 0 ? 'sine' : 'triangle';
       osc.frequency.setValueAtTime(chordFreqs[i] ?? 220, 0);
+      for (let b = 0; b < 4; b++) {
+        const iv = modeProg[b]?.[i] ?? 0;
+        osc.frequency.setTargetAtTime(midiHz(recipe.rootMidi + iv), b * barDur, 0.35);
+      }
       osc.detune.setValueAtTime(detunes[i] ?? 0, 0);
       osc.connect(chordFilter);
       osc.start(0);
@@ -154,39 +199,39 @@ export async function renderRecipeToWav(
     chordGain.connect(convolver);
   }
 
-  // Spatial shimmer notes across slices
+  // Delicate upper-register shimmer notes across slices
   if (!shimmerSwatch.muted) {
     const scaleFreqs = getScaleFrequencies(recipe.rootMidi + 12, recipe.mode, 2);
     const slices = recipe.slices;
-    const moteCount = slices && slices.length > 0 ? Math.min(slices.length, 16) : 10;
-    const stepSec = (durationSec - 1.2) / Math.max(1, moteCount);
+    const moteCount = slices && slices.length > 0 ? Math.min(slices.length, 9) : 7;
+    const stepSec = (durationSec - 1.8) / Math.max(1, moteCount);
 
     for (let i = 0; i < moteCount; i++) {
-      const t = 0.25 + i * stepSec;
+      const t = 0.4 + i * stepSec;
       const slice = slices?.[Math.floor((i / moteCount) * slices.length)];
-      const normPitch = slice ? slice.verticalCentroid * 0.65 + slice.luminance * 0.35 : (i * 0.37) % 1;
+      const normPitch = slice ? slice.verticalCentroid * 0.6 + slice.luminance * 0.4 : (i * 0.37) % 1;
       const noteIdx = Math.min(scaleFreqs.length - 1, Math.floor(normPitch * scaleFreqs.length));
-      const freq = scaleFreqs[noteIdx] ?? 440;
+      const freq = (scaleFreqs[noteIdx] ?? 440) * (slice && slice.luminance > 0.65 ? 2 : 1);
 
       const osc = offline.createOscillator();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, t);
 
       const env = offline.createGain();
-      const peak = shimmerSwatch.gain * (0.12 + (slice?.luminance ?? 0.5) * 0.14);
+      const peak = shimmerSwatch.gain * (0.08 + (slice?.luminance ?? 0.5) * 0.08);
       env.gain.setValueAtTime(0.0001, t);
-      env.gain.exponentialRampToValueAtTime(Math.max(0.001, peak), t + 0.05);
-      env.gain.exponentialRampToValueAtTime(0.0001, Math.min(durationSec, t + 1.15));
+      env.gain.exponentialRampToValueAtTime(Math.max(0.001, peak), t + 0.065);
+      env.gain.exponentialRampToValueAtTime(0.0001, Math.min(durationSec, t + 1.85));
 
       const panner = offline.createStereoPanner();
-      panner.pan.setValueAtTime(-0.7 + (i / Math.max(1, moteCount - 1)) * 1.4, t);
+      panner.pan.setValueAtTime(-0.6 + (i / Math.max(1, moteCount - 1)) * 1.2, t);
 
       osc.connect(env);
       env.connect(panner);
       panner.connect(dryGain);
       panner.connect(convolver);
       osc.start(t);
-      osc.stop(Math.min(durationSec, t + 1.2));
+      osc.stop(Math.min(durationSec, t + 1.9));
     }
   }
 

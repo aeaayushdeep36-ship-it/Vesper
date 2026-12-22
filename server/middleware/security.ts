@@ -40,17 +40,16 @@ export function securityHeaders(
       "img-src 'self' data: blob:",
       "media-src 'self' blob:",
       "connect-src 'self'",
-      "frame-ancestors 'none'",
+      "frame-ancestors 'self' https: http://localhost:*",
       "base-uri 'self'",
       "object-src 'none'",
     ].join('; ')
   );
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader(
     'Permissions-Policy',
-    'camera=(), microphone=(), geolocation=(), payment=()'
+    'camera=(self), microphone=(), geolocation=(), payment=()'
   );
   next();
 }
