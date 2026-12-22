@@ -1,0 +1,286 @@
+/* Warm Darkroom Optics — Base Reset, Fixed Canvas, Drop Veil & Toast */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background-color: var(--bg-obsidian);
+  color: var(--ink-primary);
+  font-family: var(--font-display);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+html[data-view='studio'],
+html[data-view='studio'] body {
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  margin: 0;
+  min-height: 100svh;
+  background-color: var(--bg-obsidian);
+  color: var(--ink-primary);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+.vesper-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.dk-app {
+  position: relative;
+  min-height: 100svh;
+  width: 100%;
+}
+
+/* Single Fixed Full-Viewport WebGL2/1/2D Canvas */
+.dk-prism-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  z-index: 0;
+  pointer-events: none;
+  display: block;
+}
+
+/* Global Drag-and-Drop Translucent Veil */
+.dk-drop-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  background: rgba(14, 11, 9, 0.76);
+  backdrop-filter: blur(12px);
+  pointer-events: none;
+}
+
+.dk-drop-veil__ring {
+  width: min(74vw, 340px);
+  aspect-ratio: 1;
+  border-radius: 28%;
+  border: 1.5px solid var(--accent-amber);
+  display: grid;
+  place-items: center;
+  box-shadow:
+    0 0 60px rgba(242, 180, 99, 0.28),
+    inset 0 0 36px rgba(242, 180, 99, 0.14);
+}
+
+.dk-drop-veil__label {
+  font-family: var(--font-splice);
+  font-style: italic;
+  font-size: 1.75rem;
+  color: var(--ink-primary);
+}
+
+/* Non-Empty Status Toast (clears mobile dock via ResizeObserver --mobile-deck-h) */
+.vesper-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--mobile-deck-h, 248px) + env(safe-area-inset-bottom, 0px) + 12px);
+  transform: translateX(-50%);
+  z-index: 80;
+  max-width: min(90vw, 360px);
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: var(--ink-primary);
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+html[data-view='story'] .vesper-toast {
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 1024px) {
+  html[data-view='studio'] .vesper-toast {
+    left: 32%;
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Error Banner */
+.dk-error-banner {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(201, 122, 43, 0.55);
+  background: rgba(35, 23, 16, 0.85);
+  color: var(--accent-amber);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+/* Darkroom Obsidian Styling for PublishSheet Export Modal */
+.vesper-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(14, 11, 9, 0.78);
+  backdrop-filter: blur(8px);
+}
+
+.vesper-sheet {
+  width: min(100%, 480px);
+  max-height: min(92dvh, 720px);
+  overflow-y: auto;
+  padding: 22px;
+  border-radius: 14px;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+  color: var(--ink-primary);
+  box-shadow: 0 32px 84px rgba(0, 0, 0, 0.78);
+}
+
+.vesper-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.vesper-sheet-title {
+  margin: 0;
+  font-family: var(--font-splice);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 1.75rem;
+  color: var(--ink-primary);
+}
+
+.vesper-sheet-close {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: var(--alu-well);
+  color: var(--ink-primary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.vesper-sheet-preview {
+  width: 100%;
+  max-height: 180px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--hairline);
+  margin-bottom: 14px;
+}
+
+.vesper-sheet-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: var(--alu-well);
+  color: var(--ink-primary);
+  font-family: var(--font-display);
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+
+.vesper-sheet-input:focus {
+  outline: none;
+  border-color: var(--accent-amber);
+}
+
+.vesper-sheet-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: var(--alu-well);
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color var(--dur-micro) ease, background var(--dur-micro) ease;
+}
+
+.vesper-sheet-btn:hover:not(:disabled) {
+  border-color: var(--hairline-amber);
+  background: var(--bg-tungsten);
+}
+
+.vesper-sheet-btn--primary {
+  background: var(--accent-amber);
+  border-color: var(--accent-amber);
+  color: var(--bg-obsidian);
+  font-weight: 500;
+}
+
+.vesper-sheet-btn--primary:hover:not(:disabled) {
+  background: #f6c47f;
+}
+
+.vesper-sheet-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.vesper-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.vesper-ios-hint {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 75;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  border: var(--glass-border);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-muted);
+}

@@ -1,0 +1,742 @@
+/* Warm Darkroom Optics — Post-Upload Locked 100dvh Studio Shell */
+
+.dk-studio {
+  position: relative;
+  z-index: 10;
+  height: 100dvh;
+  width: 100%;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+@media (min-width: 1024px) {
+  .dk-studio {
+    grid-template-rows: 1fr;
+    grid-template-columns: 64fr 36fr;
+  }
+}
+
+/* LEFT / UPPER PRINT STAGE */
+.dk-studio-stage {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
+}
+
+@media (min-width: 1024px) {
+  .dk-studio-stage {
+    padding: 20px 36px 24px;
+  }
+}
+
+.dk-studio-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 44px;
+}
+
+.dk-studio-wordmark {
+  font-family: var(--font-splice);
+  font-style: italic;
+  font-size: 1.4rem;
+  color: var(--ink-primary);
+}
+
+@media (min-width: 1024px) {
+  .dk-studio-wordmark {
+    display: none;
+  }
+}
+
+.dk-studio-topbar__meta {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .dk-studio-topbar__meta {
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+.dk-mono-slice {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dk-studio-topbar__mobile-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (min-width: 1024px) {
+  .dk-studio-topbar__mobile-actions {
+    display: none;
+  }
+}
+
+.dk-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: rgba(20, 15, 12, 0.65);
+  color: var(--ink-primary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.dk-icon-btn--amber {
+  border-color: var(--hairline-amber);
+  color: var(--accent-amber);
+}
+
+/* L1 Developed Print Inside Smoked Dichroic Glass Bezel (ZERO white border) */
+.dk-print-center {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.dk-print-bezel {
+  position: relative;
+  max-width: 100%;
+  max-height: calc(100% - 34px);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--alu-well);
+  border: 1px solid color-mix(in srgb, var(--bezel-tint, #F2B463) 45%, rgba(242, 180, 99, 0.26));
+  box-shadow:
+    0 24px 72px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(244, 239, 232, 0.08);
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+}
+
+.dk-print-img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100dvh - 350px);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+@media (min-width: 1024px) {
+  .dk-print-img {
+    max-height: calc(100dvh - 156px);
+  }
+}
+
+/* L2: 1px Warm Amber Optical Scan Hairline */
+.dk-scan-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.dk-scan-hairline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  will-change: transform;
+}
+
+.dk-scan-hairline::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1.5px;
+  background: linear-gradient(
+    180deg,
+    rgba(242, 180, 99, 0.98),
+    rgba(244, 239, 232, 0.72) 50%,
+    rgba(242, 180, 99, 0.98)
+  );
+  box-shadow: 0 0 12px rgba(242, 180, 99, 0.75);
+}
+
+/* L3: Concentric Calibrated Leica Optical Reticle + Floating Liquid Glass Chip */
+.dk-reticle-anchor {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 25;
+}
+
+.dk-leica-reticle {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 1.25px solid rgba(242, 180, 99, 0.85);
+  background:
+    radial-gradient(circle, rgba(244, 239, 232, 0.95) 0 2px, transparent 2.5px),
+    radial-gradient(circle, transparent 15px, rgba(244, 239, 232, 0.45) 15.5px 16.5px, transparent 17px),
+    rgba(14, 11, 9, 0.24);
+  box-shadow:
+    0 0 0 1px rgba(14, 11, 9, 0.65),
+    0 0 18px rgba(242, 180, 99, 0.35);
+  position: relative;
+}
+
+.dk-leica-reticle::before,
+.dk-leica-reticle::after {
+  content: '';
+  position: absolute;
+  background: rgba(242, 180, 99, 0.72);
+}
+
+.dk-leica-reticle::before {
+  left: 50%;
+  top: 4px;
+  bottom: 4px;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
+.dk-leica-reticle::after {
+  top: 50%;
+  left: 4px;
+  right: 4px;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.dk-reticle-chip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(20, 15, 12, 0.82);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid rgba(242, 180, 99, 0.34);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
+}
+
+.dk-reticle-chip.is-below {
+  bottom: auto;
+  top: calc(100% + 10px);
+}
+
+.dk-reticle-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-amber);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+}
+
+/* L2: Scrubbable 24-Tick Micro-Ruler */
+.dk-studio-ruler {
+  width: min(100%, 640px);
+  padding: 4px 2px 0;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.dk-studio-ruler__ticks {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  height: 12px;
+}
+
+.dk-studio-ruler__tick {
+  width: 1px;
+  height: 6px;
+  background: var(--hairline);
+  transition: background 120ms ease, height 120ms ease;
+}
+
+.dk-studio-ruler__tick.is-major {
+  height: 10px;
+}
+
+.dk-studio-ruler__tick.is-active {
+  height: 12px;
+  width: 2px;
+  background: var(--accent-amber);
+}
+
+.dk-studio-ruler__labels {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Inline Live Camera Viewfinder */
+.dk-camera-viewfinder {
+  position: relative;
+  width: min(82vw, 560px);
+  aspect-ratio: 4 / 3;
+  background: #080605;
+}
+
+.dk-camera-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.dk-camera-thirds {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, transparent 33.2%, rgba(244, 239, 232, 0.14) 33.3%, transparent 33.4%, transparent 66.5%, rgba(244, 239, 232, 0.14) 66.6%, transparent 66.7%),
+    linear-gradient(to bottom, transparent 33.2%, rgba(244, 239, 232, 0.14) 33.3%, transparent 33.4%, transparent 66.5%, rgba(244, 239, 232, 0.14) 66.6%, transparent 66.7%);
+  pointer-events: none;
+}
+
+.dk-camera-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+
+.dk-shutter-disc {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 2px solid var(--accent-amber);
+  background: radial-gradient(circle, var(--ink-primary) 62%, transparent 66%);
+  cursor: pointer;
+}
+
+/* RIGHT CONSOLE (Desktop Floating Card) / BOTTOM TACTILE DECK (Mobile) */
+.dk-console-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(180deg, rgba(28, 20, 15, 0.84), rgba(16, 12, 10, 0.92));
+  backdrop-filter: var(--glass-blur);
+  border-top: 1px solid rgba(242, 180, 99, 0.28);
+  border-radius: 20px 20px 0 0;
+  box-shadow: inset 0 1px 0 rgba(242, 180, 99, 0.22);
+}
+
+@media (min-width: 1024px) {
+  .dk-console-deck {
+    margin: 16px 18px 16px 0;
+    height: calc(100dvh - 32px);
+    padding: 22px 24px;
+    gap: 18px;
+    border: 1px solid rgba(242, 180, 99, 0.24);
+    border-radius: 20px;
+    box-shadow:
+      0 24px 64px rgba(0, 0, 0, 0.6),
+      inset 0 1px 0 rgba(242, 180, 99, 0.26);
+  }
+}
+
+.dk-console-actions {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .dk-console-actions {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+}
+
+.dk-console-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 239, 232, 0.16);
+  background: rgba(24, 18, 14, 0.78);
+  color: var(--ink-primary);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 160ms ease, color 160ms ease;
+}
+
+.dk-console-btn:hover {
+  border-color: var(--hairline-amber);
+}
+
+.dk-console-btn--amber {
+  border-color: rgba(242, 180, 99, 0.45);
+  color: var(--accent-amber);
+}
+
+.dk-console-meta-block {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .dk-console-meta-block {
+    display: block;
+  }
+}
+
+.dk-studio-title {
+  margin: 0;
+  font-family: var(--font-splice);
+  font-style: italic;
+  font-weight: 400;
+  font-size: var(--type-studio-title);
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dk-studio-specs {
+  margin: 4px 0 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+/* Transport Disc (Brushed Anodized Bronze) + 3-Lens Capsule */
+.dk-transport-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.dk-play-disc {
+  position: relative;
+  flex: 0 0 60px;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(242, 180, 99, 0.65);
+  background:
+    radial-gradient(circle at 32% 28%, rgba(255, 235, 205, 0.55), transparent 48%),
+    conic-gradient(
+      from 25deg,
+      #8e5d38 0deg,
+      #dca56d 55deg,
+      #6a4225 120deg,
+      #c88d55 200deg,
+      #5b381f 275deg,
+      #e6b680 325deg,
+      #8e5d38 360deg
+    );
+  color: #160e09;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.65),
+    inset 0 2px 3px rgba(255, 240, 215, 0.45),
+    inset 0 -3px 6px rgba(20, 11, 6, 0.65);
+  transition: transform 140ms ease;
+}
+
+.dk-play-disc:active {
+  transform: scale(0.94);
+}
+
+.dk-play-disc::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent-amber);
+  opacity: calc(0.24 + var(--amp, 0) * 0.72);
+  transform: scale(calc(1 + var(--amp, 0) * 0.14));
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.dk-lens-capsule {
+  position: relative;
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  height: 42px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(12, 9, 7, 0.85);
+  border: 1px solid rgba(244, 239, 232, 0.14);
+}
+
+.dk-lens-capsule__thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / 3);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(64, 42, 26, 0.9), rgba(35, 23, 16, 0.95));
+  border: 1px solid rgba(242, 180, 99, 0.55);
+  box-shadow: inset 0 1px 0 rgba(244, 239, 232, 0.14);
+  transform: translateX(calc(var(--lens-index, 0) * 100%));
+  transition: transform 220ms var(--ease-darkroom);
+  pointer-events: none;
+}
+
+.dk-lens-capsule__btn {
+  position: relative;
+  z-index: 1;
+  background: none;
+  border: none;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.dk-lens-capsule__btn.is-active {
+  color: var(--ink-primary);
+}
+
+/* 4 Vertical Tactile Stem Faders with Flanking Scale Ticks & Knurled Bronze Caps */
+.dk-fader-bank {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  height: 158px;
+}
+
+@media (min-width: 1024px) {
+  .dk-fader-bank {
+    flex: 1;
+    min-height: 220px;
+    max-height: 360px;
+    gap: 14px;
+  }
+}
+
+.dk-fader-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-height: 0;
+  transition: opacity 180ms ease;
+}
+
+.dk-fader-strip.is-dimmed {
+  opacity: 0.36;
+}
+
+.dk-fader-label {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--ink-muted);
+}
+
+.dk-fader-track-zone {
+  position: relative;
+  flex: 1;
+  width: 44px;
+  display: flex;
+  justify-content: center;
+  touch-action: none;
+  cursor: ns-resize;
+}
+
+/* Flanking precision dB scale tick marks */
+.dk-fader-track-zone::before,
+.dk-fader-track-zone::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 6px;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(244, 239, 232, 0.24) 0 1px,
+    transparent 1px 10px
+  );
+  pointer-events: none;
+}
+
+.dk-fader-track-zone::before {
+  left: 3px;
+}
+
+.dk-fader-track-zone::after {
+  right: 3px;
+}
+
+.dk-fader-well {
+  position: relative;
+  width: 8px;
+  height: 100%;
+  border-radius: 999px;
+  background: #080605;
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.9),
+    0 0 0 1px rgba(244, 239, 232, 0.08);
+  overflow: hidden;
+}
+
+.dk-fader-meter {
+  position: absolute;
+  inset: 0;
+  transform-origin: bottom center;
+  transform: scaleY(0.5);
+  background: linear-gradient(0deg, #b86822, #f5bc6e 75%, #ffe6be);
+  box-shadow: 0 0 10px rgba(242, 180, 99, 0.6);
+  will-change: transform;
+}
+
+/* Knurled Brushed-Bronze Fader Cap */
+.dk-fader-cap {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 30px;
+  height: 15px;
+  border-radius: 4px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 235, 200, 0.16) 0 1px,
+      rgba(25, 14, 7, 0.24) 1px 2.5px
+    ),
+    linear-gradient(180deg, #d7a169 0%, #9b6639 52%, #6d4322 100%);
+  border: 1px solid rgba(255, 232, 198, 0.45);
+  box-shadow:
+    0 5px 12px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 240, 215, 0.5);
+  pointer-events: none;
+}
+
+.dk-fader-cap::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  top: 50%;
+  height: 1.5px;
+  transform: translateY(-50%);
+  background: #1a110a;
+  box-shadow: 0 1px 0 rgba(255, 236, 205, 0.35);
+}
+
+/* OP-1 Field Drag-Only dB Pop-Up */
+.dk-fader-popup {
+  position: absolute;
+  left: 50%;
+  transform: translate3d(-50%, 0, 0);
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: rgba(24, 17, 13, 0.94);
+  border: 1px solid var(--hairline-amber);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 20;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
+  transition: opacity var(--dur-micro) ease, transform var(--dur-micro) var(--ease-darkroom);
+}
+
+.dk-fader-popup[data-active='true'] {
+  opacity: 1;
+  transform: translate3d(-50%, -6px, 0);
+}
+
+/* 26x26px M/S Badges with invisible 44x44px touch targets */
+.dk-ms-row {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.dk-ms-badge {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  border: 1px solid rgba(244, 239, 232, 0.16);
+  background: rgba(14, 11, 9, 0.55);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.dk-ms-badge::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+}
+
+.dk-ms-badge[data-state='mute'] {
+  background: var(--bg-tungsten);
+  border-color: var(--accent-copper);
+  color: var(--accent-copper);
+}
+
+.dk-ms-badge[data-state='solo'] {
+  background: var(--accent-amber);
+  border-color: var(--accent-amber);
+  color: var(--bg-obsidian);
+}
+
+.dk-console-shortcuts {
+  display: none;
+  margin: auto 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--ink-faint);
+}
+
+@media (min-width: 1024px) {
+  .dk-console-shortcuts {
+    display: block;
+  }
+}
