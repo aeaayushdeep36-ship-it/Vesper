@@ -10,7 +10,6 @@ import type {
 import {
   getChordFrequencies,
   getScaleFrequencies,
-  getSubFrequency,
   midiToFreq,
 } from './scales';
 import { createReverbIR } from './reverbIR';
@@ -100,25 +99,35 @@ const MODE_BASS_OFFSETS: Record<MusicalMode, readonly [number, number, number, n
 
 const MIN_GAIN = 0.0001;
 const MASTER_TARGET_GAIN = 0.85;
-const SUB_LOWPASS_HZ = 120;
-const SUB_TRIANGLE_MIX = 0.1;
+const SUB_LOWPASS_HZ = 150;
+const SUB_TRIANGLE_MIX = 0.04;
 const CHORD_FILTER_Q = 0.55;
-const CHORD_VOICE_BUS_GAIN = 0.22;
-const SUB_BUS_SCALE = 0.54;
-const CHORD_BUS_SCALE = 0.94;
-const AIR_BUS_SCALE = 0.22;
-const SHIMMER_BUS_SCALE = 0.68;
+const CHORD_VOICE_BUS_GAIN = 0.11;
+const SUB_BUS_SCALE = 0.18;
+const CHORD_BUS_SCALE = 0.42;
+const AIR_BUS_SCALE = 0.045;
+const SHIMMER_BUS_SCALE = 0.95;
 const AIR_NOISE_DURATION_SEC = 4;
 const AIR_NOISE_SEED_LEFT = 0x56455341;
 const AIR_NOISE_SEED_RIGHT = 0x56455342;
 const SHIMMER_DELAY_LEFT_SEC = 0.375;
 const SHIMMER_DELAY_RIGHT_SEC = 0.5;
-const SHIMMER_MAX_FEEDBACK = 0.42;
-const SHIMMER_ATTACK_SEC = 0.06;
-const SHIMMER_DECAY_SEC = 2.15;
-const SHIMMER_TICK_MS = 320;
+const SHIMMER_MAX_FEEDBACK = 0.38;
+const SHIMMER_ATTACK_SEC = 0.016;
+const SHIMMER_DECAY_SEC = 1.85;
+const SHIMMER_TICK_MS = 120;
 const HIDE_SUSPEND_DELAY_MS = 320;
 const ANALYSER_FFT_SIZE = 256;
+
+const FELT_STRUM_OFFSETS_SEC: readonly [number, number, number, number] = [
+  0,
+  0.042,
+  0.084,
+  0.126,
+];
+const MELODY_PHRASE_VELOCITIES: readonly number[] = [
+  1.0, 0, 0.82, 0.68, 0, 0.9, 0.74, 0,
+];
 
 const DEFAULT_STEM_GAINS: StemVolumes = {
   sub: 0.85,
@@ -144,11 +153,10 @@ const DEFAULT_NEUTRAL_RECIPE: AcousticRecipe = {
   ],
 };
 
-interface ActiveMote {
-  sineOsc: OscillatorNode;
-  triOsc: OscillatorNode;
-  triMixGain: GainNode;
-  moteGain: GainNode;
+interface ActiveVoice {
+  oscs: OscillatorNode[];
+  gains: GainNode[];
+  panner: StereoPannerNode | null;
 }
 
 interface GraphNodes {
@@ -204,6 +212,37 @@ function clamp(value: number, min: number, max: number): number {
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
+}
+
+/**
+ * Lifts low chord roots into the sweet felt-piano mid register (A3–G#4)
+ * so chord voicings never collide with sub-bass into low-mid mud.
+ */
+function getLiftedChordRootMidi(rootMidi: number): number {
+  let lifted = Number.isFinite(rootMidi) ? rootMidi : 60;
+  while (lifted < 57) {
+    lifted += 12;
+  }
+  while (lifted > 69) {
+    lifted -= 12;
+  }
+  return lifted;
+}
+
+/**
+ * Places bass notes in a warm, audible musical register (D2–E3, ~73–165 Hz)
+ * so laptop speakers and headphones hear warm tonal bass instead of 55 Hz rumble.
+ */
+function getWarmBassMidi(rootMidi: number, bassOffset = 0): number {
+  const liftedRoot = getLiftedChordRootMidi(rootMidi);
+  let bass = liftedRoot - 12 + bassOffset;
+  while (bass < 38) {
+    bass += 12;
+  }
+  while (bass > 52) {
+    bass -= 12;
+  }
+  return bass;
 }
 
 function createMulberry32(seed: number): () => number {
@@ -354,7 +393,13 @@ function findSwatchByRole(
   return undefined;
 }
 
+import { getSharedAudioContext } from './audioContext';
+
 function createDefaultAudioContext(): AudioContext {
+  const shared = getSharedAudioContext();
+  if (shared) {
+    return shared;
+  }
   const globalObj = globalThis as {
     AudioContext?: typeof AudioContext;
     webkitAudioContext?: typeof AudioContext;
@@ -395,10 +440,11 @@ export class SoundEngine {
   private shimmerMode: MusicalMode = DEFAULT_NEUTRAL_RECIPE.mode;
   private shimmerContrast = DEFAULT_NEUTRAL_RECIPE.contrast;
   private shimmerStepIndex = 0;
+  private lastMelodyScaleIndex = 4;
   private nextShimmerSpawnSec = 0;
   private shimmerIntervalId: ReturnType<typeof globalThis.setInterval> | null =
     null;
-  private readonly activeMotes = new Set<ActiveMote>();
+  private readonly activeMotes = new Set<ActiveVoice>();
 
   // Spatial playhead scan state
   private spatialSlices: readonly SpatialSlice[] = [];
@@ -481,6 +527,14 @@ export class SoundEngine {
         initialRecipe ?? this.activeRecipe ?? DEFAULT_NEUTRAL_RECIPE;
 
       this.activeRecipe = targetRecipe;
+      if (targetRecipe.slices && targetRecipe.slices.length > 0) {
+        this.spatialSlices = targetRecipe.slices;
+        this.lastAppliedSliceIndex = -1;
+        this.lastChordBarIndex = 0;
+      }
+      if (targetRecipe.lens) {
+        this.activeLens = targetRecipe.lens;
+      }
       const swatchGains = extractSwatchGains(targetRecipe);
       for (let i = 0; i < STEM_ROLES.length; i++) {
         const role = STEM_ROLES[i];
@@ -522,7 +576,8 @@ export class SoundEngine {
       if (this.playing) {
         this.scanStartCtxTime = ctx.currentTime;
         rampGain(this.nodes.masterGain.gain, MASTER_TARGET_GAIN, ctx.currentTime, 0.8);
-        this.nextShimmerSpawnSec = ctx.currentTime + 0.15;
+        this.triggerFeltChord(ctx.currentTime + 0.04, targetRecipe.rootMidi, targetRecipe.mode, 0);
+        this.nextShimmerSpawnSec = ctx.currentTime + 0.22;
         this.syncShimmerTimer();
       }
     };
@@ -561,6 +616,41 @@ export class SoundEngine {
     }
 
     this.applyRecipeInternal(recipe, 0.35);
+  }
+
+  /**
+   * Smoothly blends a Mirage-fused acoustic recipe over the live optical playback
+   * without clicks or overriding any stem faders the user has already adjusted.
+   */
+  public applyFusedRecipe(
+    recipe: AcousticRecipe,
+    preserveStemRoles?: ReadonlySet<StemRole>
+  ): void {
+    this.activeRecipe = recipe;
+    if (recipe.slices && recipe.slices.length > 0) {
+      this.spatialSlices = recipe.slices;
+      this.lastAppliedSliceIndex = -1;
+    }
+    const swatchGains = extractSwatchGains(recipe);
+    for (let i = 0; i < STEM_ROLES.length; i++) {
+      const role = STEM_ROLES[i];
+      if (!role) continue;
+      if (preserveStemRoles && preserveStemRoles.has(role)) {
+        continue;
+      }
+      this.stemGains[role] = swatchGains[role];
+      delete this.pendingPreInitGains[role];
+    }
+
+    this.shimmerRootMidi = recipe.rootMidi;
+    this.shimmerMode = recipe.mode;
+    this.shimmerContrast = clamp(recipe.contrast, 0, 1);
+
+    if (!this.ctx || !this.nodes || this.disposed) {
+      return;
+    }
+
+    this.applyRecipeInternal(recipe, 0.85);
   }
 
   public setSpatialSlices(slices: readonly SpatialSlice[]): void {
@@ -641,13 +731,32 @@ export class SoundEngine {
     carrier.type = 'sine';
     carrier.frequency.setValueAtTime(freq, now);
 
-    // Pure harmonic ratios (celesta/glass harp) instead of clangy metallic FM
-    const modRatio = sample.luminance > 0.68 ? 3.0 : sample.warmth < -0.15 ? 1.5 : 2.0;
+    // Pure harmonic ratios (celesta/glass harp), refined by Mirage material semantics
+    const mat = sample.material?.toLowerCase() ?? '';
+    const modRatio = mat.includes('glass') || mat.includes('metal') || mat.includes('crystal')
+      ? 3.0
+      : mat.includes('stone') || mat.includes('wood') || mat.includes('concrete')
+        ? 1.5
+        : mat.includes('water') || mat.includes('air')
+          ? 2.0
+          : sample.luminance > 0.68
+            ? 3.0
+            : sample.warmth < -0.15
+              ? 1.5
+              : 2.0;
     const modOsc = ctx.createOscillator();
     modOsc.type = 'sine';
     modOsc.frequency.setValueAtTime(freq * modRatio, now);
 
-    const modDepth = Math.max(MIN_GAIN, freq * (0.02 + sample.edgeEnergy * 0.08));
+    const materialDepthScale = mat.includes('glass') || mat.includes('metal')
+      ? 1.25
+      : mat.includes('water') || mat.includes('air')
+        ? 0.72
+        : 1.0;
+    const modDepth = Math.max(
+      MIN_GAIN,
+      freq * (0.02 + sample.edgeEnergy * 0.08) * materialDepthScale
+    );
     const modGain = createGainNode(ctx, modDepth);
     const envGain = createGainNode(ctx, MIN_GAIN);
     const targetGain = clamp(0.08 + sample.luminance * 0.1, 0.06, 0.18);
@@ -685,11 +794,27 @@ export class SoundEngine {
 
     const now = ctx.currentTime;
     const freq = midiToFreq(sample.midiNote);
-    const modRatio = sample.luminance > 0.68 ? 3.0 : sample.warmth < -0.15 ? 1.5 : 2.0;
+    const mat = sample.material?.toLowerCase() ?? '';
+    const modRatio = mat.includes('glass') || mat.includes('metal') || mat.includes('crystal')
+      ? 3.0
+      : mat.includes('stone') || mat.includes('wood') || mat.includes('concrete')
+        ? 1.5
+        : mat.includes('water') || mat.includes('air')
+          ? 2.0
+          : sample.luminance > 0.68
+            ? 3.0
+            : sample.warmth < -0.15
+              ? 1.5
+              : 2.0;
+    const materialDepthScale = mat.includes('glass') || mat.includes('metal')
+      ? 1.25
+      : mat.includes('water') || mat.includes('air')
+        ? 0.72
+        : 1.0;
     probe.carrier.frequency.setTargetAtTime(freq, now, 0.045);
     probe.modOsc.frequency.setTargetAtTime(freq * modRatio, now, 0.045);
     probe.modGain.gain.setTargetAtTime(
-      Math.max(MIN_GAIN, freq * (0.02 + sample.edgeEnergy * 0.08)),
+      Math.max(MIN_GAIN, freq * (0.02 + sample.edgeEnergy * 0.08) * materialDepthScale),
       now,
       0.05
     );
@@ -819,15 +944,15 @@ export class SoundEngine {
 
     const now = this.ctx.currentTime;
     const subFreq = lerp(
-      getSubFrequency(from.rootMidi),
-      getSubFrequency(to.rootMidi),
+      midiToFreq(getWarmBassMidi(from.rootMidi, 0)),
+      midiToFreq(getWarmBassMidi(to.rootMidi, 0)),
       clampedT
     );
     this.nodes.subSineOsc.frequency.setTargetAtTime(subFreq, now, 0.25);
     this.nodes.subTriOsc.frequency.setTargetAtTime(subFreq, now, 0.25);
 
-    const fromChord = getChordFrequencies(from.rootMidi, from.mode);
-    const toChord = getChordFrequencies(to.rootMidi, to.mode);
+    const fromChord = getChordFrequencies(getLiftedChordRootMidi(from.rootMidi), from.mode);
+    const toChord = getChordFrequencies(getLiftedChordRootMidi(to.rootMidi), to.mode);
     for (let i = 0; i < 4; i++) {
       const osc = this.nodes.chordOscs[i];
       const f0 = fromChord[i];
@@ -1025,15 +1150,18 @@ export class SoundEngine {
     this.stopShimmerTimer();
     this.unregisterVisibilityListener();
 
-    for (const mote of this.activeMotes) {
-      mote.sineOsc.onended = null;
-      mote.triOsc.onended = null;
-      safeStopSource(mote.sineOsc);
-      safeStopSource(mote.triOsc);
-      safeDisconnect(mote.sineOsc);
-      safeDisconnect(mote.triOsc);
-      safeDisconnect(mote.triMixGain);
-      safeDisconnect(mote.moteGain);
+    for (const voice of this.activeMotes) {
+      for (let i = 0; i < voice.oscs.length; i++) {
+        const osc = voice.oscs[i];
+        if (!osc) continue;
+        osc.onended = null;
+        safeStopSource(osc);
+        safeDisconnect(osc);
+      }
+      for (let i = 0; i < voice.gains.length; i++) {
+        safeDisconnect(voice.gains[i]);
+      }
+      safeDisconnect(voice.panner);
     }
     this.activeMotes.clear();
 
@@ -1199,16 +1327,16 @@ export class SoundEngine {
 
     const airLowFilter = ctx.createBiquadFilter();
     airLowFilter.type = 'bandpass';
-    airLowFilter.Q.setValueAtTime(0.75, now);
-    airLowFilter.frequency.setValueAtTime(240, now);
+    airLowFilter.Q.setValueAtTime(0.85, now);
+    airLowFilter.frequency.setValueAtTime(1050, now);
 
     const airHighFilter = ctx.createBiquadFilter();
     airHighFilter.type = 'bandpass';
-    airHighFilter.Q.setValueAtTime(0.65, now);
-    airHighFilter.frequency.setValueAtTime(860, now);
+    airHighFilter.Q.setValueAtTime(0.75, now);
+    airHighFilter.frequency.setValueAtTime(3100, now);
 
-    const airLowGain = createGainNode(ctx, 0.72);
-    const airHighGain = createGainNode(ctx, 0.28);
+    const airLowGain = createGainNode(ctx, 0.45);
+    const airHighGain = createGainNode(ctx, 0.35);
     const airPanner = ctx.createStereoPanner();
     airPanner.pan.setValueAtTime(0, now);
 
@@ -1326,11 +1454,12 @@ export class SoundEngine {
     if (!ctx || !nodes || this.disposed) return;
 
     const now = ctx.currentTime;
-    const subFreq = getSubFrequency(recipe.rootMidi);
+    const liftedRoot = getLiftedChordRootMidi(recipe.rootMidi);
+    const subFreq = midiToFreq(getWarmBassMidi(recipe.rootMidi, 0));
     nodes.subSineOsc.frequency.setTargetAtTime(subFreq, now, 0.25);
     nodes.subTriOsc.frequency.setTargetAtTime(subFreq, now, 0.25);
 
-    const chordFreqs = getChordFrequencies(recipe.rootMidi, recipe.mode);
+    const chordFreqs = getChordFrequencies(liftedRoot, recipe.mode);
     for (let i = 0; i < 4; i++) {
       const osc = nodes.chordOscs[i];
       const freq = chordFreqs[i];
@@ -1372,15 +1501,16 @@ export class SoundEngine {
     const nodes = this.nodes;
     if (!nodes) return;
 
-    const lowCenterHz = 180 + 140 * texture;
-    const highCenterHz = 660 + 520 * texture;
+    // High-air sheen above 950 Hz (eliminates low-mid engine/HVAC rumble completely)
+    const lowCenterHz = 950 + 500 * texture;
+    const highCenterHz = 2600 + 1600 * texture;
     nodes.airLowFilter.frequency.setTargetAtTime(lowCenterHz, now, 0.25);
     nodes.airHighFilter.frequency.setTargetAtTime(highCenterHz, now, 0.25);
 
-    // Gentle breeze crossfade: stays warm and silky without harsh static hiss
-    const highMix = clamp((texture - 0.16) / 0.65, 0, 1);
-    const lowTarget = Math.max(0.85 - highMix * 0.45, MIN_GAIN);
-    const highTarget = Math.max(0.08 + highMix * 0.42, MIN_GAIN);
+    // Delicate studio air crossfade
+    const highMix = clamp((texture - 0.15) / 0.65, 0, 1);
+    const lowTarget = Math.max(0.45 - highMix * 0.2, MIN_GAIN);
+    const highTarget = Math.max(0.18 + highMix * 0.32, MIN_GAIN);
 
     rampGain(nodes.airLowGain.gain, lowTarget, now, rampSec);
     rampGain(nodes.airHighGain.gain, highTarget, now, rampSec);
@@ -1518,12 +1648,13 @@ export class SoundEngine {
     const now = ctx.currentTime;
     const lensCutoffMul =
       this.activeLens === 'nocturne' ? 0.72 : this.activeLens === 'prism' ? 1.26 : 1;
-    // Gentle silky warmth tied to slice brightness + warmth (never nasal/harsh)
+    // Gentle silky warmth tied to slice brightness + warmth + Mirage object salience
     const warmthLift = 0.92 + clamp(slice.warmth, -1, 1) * 0.14;
+    const semanticLift = 1 + clamp(slice.semanticBoost ?? 0, 0, 0.35) * 0.42;
     const dynamicCutoff = clamp(
-      recipe.filterCutoffHz * lensCutoffMul * warmthLift * (0.64 + slice.luminance * 0.56),
+      recipe.filterCutoffHz * lensCutoffMul * warmthLift * semanticLift * (0.64 + slice.luminance * 0.56),
       260,
-      3200
+      3400
     );
     nodes.chordFilter.frequency.setTargetAtTime(dynamicCutoff, now, 0.28);
     // Keep resonance gentle (max 1.15) to avoid ugly honking drones
@@ -1545,25 +1676,113 @@ export class SoundEngine {
             : recipe.mode;
       const chordVoicing = MODE_PROGRESSIONS[mode][barIndex] ?? MODE_PROGRESSIONS[recipe.mode][0];
       const bassOffset = MODE_BASS_OFFSETS[mode][barIndex] ?? 0;
-      const safeBassMidi = Math.max(33, recipe.rootMidi - 12 + bassOffset);
+      const liftedRoot = getLiftedChordRootMidi(recipe.rootMidi);
+      const safeBassMidi = getWarmBassMidi(recipe.rootMidi, bassOffset);
       const subFreq = midiToFreq(safeBassMidi);
 
-      nodes.subSineOsc.frequency.setTargetAtTime(subFreq, now, 0.55);
-      nodes.subTriOsc.frequency.setTargetAtTime(subFreq, now, 0.55);
+      nodes.subSineOsc.frequency.setTargetAtTime(subFreq, now, 0.45);
+      nodes.subTriOsc.frequency.setTargetAtTime(subFreq, now, 0.45);
 
       for (let i = 0; i < 4; i++) {
         const osc = nodes.chordOscs[i];
         const interval = chordVoicing[i] ?? 0;
         if (osc) {
-          osc.frequency.setTargetAtTime(midiToFreq(recipe.rootMidi + interval), now, 0.55);
+          osc.frequency.setTargetAtTime(midiToFreq(liftedRoot + interval), now, 0.45);
         }
       }
+
+      // Articulate a warm strummed felt-piano chord on every bar change
+      this.triggerFeltChord(now, recipe.rootMidi, mode, barIndex);
     }
 
-    const lowCenter = 180 + slice.edgeEnergy * 160;
-    const highCenter = 640 + slice.edgeEnergy * 520;
+    const lowCenter = 950 + slice.edgeEnergy * 500;
+    const highCenter = 2600 + slice.edgeEnergy * 1600;
     nodes.airLowFilter.frequency.setTargetAtTime(lowCenter, now, 0.3);
     nodes.airHighFilter.frequency.setTargetAtTime(highCenter, now, 0.3);
+  }
+
+  /**
+   * Triggers a warm, softly rolled 4-note felt-piano / electric-piano chord
+   * routed into the chord stem filter so it breathes naturally with the mix.
+   */
+  private triggerFeltChord(
+    startTime: number,
+    rootMidi: number,
+    mode: MusicalMode,
+    barIndex: number
+  ): void {
+    const ctx = this.ctx;
+    const nodes = this.nodes;
+    if (!ctx || !nodes || this.disposed) return;
+    if (this.mutedStems.chord || (this.soloRole !== null && this.soloRole !== 'chord')) {
+      return;
+    }
+
+    const liftedRoot = getLiftedChordRootMidi(rootMidi);
+    const safeBar = Math.max(0, Math.min(3, barIndex));
+    const voicing = MODE_PROGRESSIONS[mode][safeBar] ?? MODE_PROGRESSIONS[mode][0];
+
+    for (let i = 0; i < 4; i++) {
+      const interval = voicing[i] ?? 0;
+      const freq = midiToFreq(liftedRoot + interval);
+      if (!Number.isFinite(freq) || freq <= 0) continue;
+
+      const noteStart = startTime + (FELT_STRUM_OFFSETS_SEC[i] ?? i * 0.042);
+      const decaySec = 2.4 + i * 0.18;
+      const endTime = noteStart + 0.02 + decaySec;
+
+      const bodyOsc = ctx.createOscillator();
+      bodyOsc.type = 'sine';
+      bodyOsc.frequency.setValueAtTime(freq, noteStart);
+
+      const overtoneOsc = ctx.createOscillator();
+      overtoneOsc.type = 'triangle';
+      overtoneOsc.frequency.setValueAtTime(freq * 2, noteStart);
+
+      // Soft felt-hammer transient on the 2nd harmonic that melts into pure warmth
+      const overtoneGain = createGainNode(ctx, MIN_GAIN);
+      const hammerPeak = 0.055 + (i === 3 ? 0.02 : 0);
+      overtoneGain.gain.setValueAtTime(MIN_GAIN, noteStart);
+      overtoneGain.gain.exponentialRampToValueAtTime(hammerPeak, noteStart + 0.018);
+      overtoneGain.gain.exponentialRampToValueAtTime(MIN_GAIN, noteStart + 0.62);
+
+      const bodyGain = createGainNode(ctx, MIN_GAIN);
+      const notePeak = i === 0 ? 0.22 : i === 3 ? 0.19 : 0.16;
+      bodyGain.gain.setValueAtTime(MIN_GAIN, noteStart);
+      bodyGain.gain.exponentialRampToValueAtTime(notePeak, noteStart + 0.02);
+      bodyGain.gain.exponentialRampToValueAtTime(MIN_GAIN, endTime);
+
+      bodyOsc.connect(bodyGain);
+      overtoneOsc.connect(overtoneGain);
+      overtoneGain.connect(bodyGain);
+      bodyGain.connect(nodes.chordFilter);
+
+      const voiceEntry: ActiveVoice = {
+        oscs: [bodyOsc, overtoneOsc],
+        gains: [overtoneGain, bodyGain],
+        panner: null,
+      };
+      this.activeMotes.add(voiceEntry);
+
+      let remaining = 2;
+      const handleEnded = (osc: OscillatorNode): void => {
+        safeDisconnect(osc);
+        remaining -= 1;
+        if (remaining <= 0) {
+          safeDisconnect(overtoneGain);
+          safeDisconnect(bodyGain);
+          this.activeMotes.delete(voiceEntry);
+        }
+      };
+
+      bodyOsc.onended = () => handleEnded(bodyOsc);
+      overtoneOsc.onended = () => handleEnded(overtoneOsc);
+
+      bodyOsc.start(noteStart);
+      overtoneOsc.start(noteStart);
+      bodyOsc.stop(endTime);
+      overtoneOsc.stop(endTime);
+    }
   }
 
   private tickShimmer(): void {
@@ -1583,68 +1802,96 @@ export class SoundEngine {
       return;
     }
 
-    this.spawnShimmerMote(now);
-    const activeSlice = this.spatialSlices[this.getActiveSliceIndex()];
-    const edgeBoost = activeSlice ? activeSlice.edgeEnergy * 0.25 : 0;
-    const organicBreath = 0.16 * Math.sin(this.shimmerStepIndex * 1.618);
-    // Unhurried, lyrical phrasing instead of rapid robotic ticks
-    const intervalSec = clamp(
-      1.95 - clamp(this.shimmerContrast, 0, 1) * 0.72 - edgeBoost + organicBreath,
-      0.82,
-      2.35
+    const bpm = clamp(
+      this.activeRecipe?.bpm ?? Math.round(72 + clamp(this.shimmerContrast, 0, 1) * 20),
+      64,
+      96
     );
-    this.nextShimmerSpawnSec = now + intervalSec;
+    const eighthSec = 60 / bpm / 2;
+    const phrasePos = this.shimmerStepIndex % MELODY_PHRASE_VELOCITIES.length;
+    const velocityScale = MELODY_PHRASE_VELOCITIES[phrasePos] ?? 0;
+    this.shimmerStepIndex += 1;
+
+    if (velocityScale > 0) {
+      this.spawnShimmerMote(now, velocityScale, phrasePos);
+    }
+
+    // Slight rubato breath on phrase boundaries for human musical feel
+    const phraseBreath = phrasePos === 7 ? eighthSec * 0.35 : 0;
+    this.nextShimmerSpawnSec = now + eighthSec + phraseBreath;
   }
 
-  private spawnShimmerMote(startTime: number): void {
+  private spawnShimmerMote(
+    startTime: number,
+    velocityScale = 1.0,
+    phrasePos = 0
+  ): void {
     const ctx = this.ctx;
     const nodes = this.nodes;
     if (!ctx || !nodes || this.disposed) return;
 
-    const activeSlice = this.spatialSlices[this.getActiveSliceIndex()];
-    // Shift shimmer strictly into sweet crystalline mid-high registers above the pad
-    const octaveShift = activeSlice && activeSlice.luminance > 0.62 ? 24 : 12;
-    const scaleFreqs = getScaleFrequencies(
-      this.shimmerRootMidi + octaveShift,
-      this.shimmerMode,
-      2
-    );
+    const sliceIdx = this.getActiveSliceIndex();
+    const activeSlice = sliceIdx >= 0 ? this.spatialSlices[sliceIdx] : undefined;
+    // Melody sits cleanly in crystalline piano/harp upper register above the chords
+    const liftedRoot = getLiftedChordRootMidi(this.shimmerRootMidi);
+    const scaleFreqs = getScaleFrequencies(liftedRoot + 12, this.shimmerMode, 2);
     if (scaleFreqs.length === 0) return;
 
     let noteIndex: number;
     if (activeSlice) {
       const norm = clamp(
-        activeSlice.verticalCentroid * 0.6 + activeSlice.luminance * 0.4,
+        activeSlice.verticalCentroid * 0.55 + activeSlice.luminance * 0.45,
         0,
         0.999
       );
-      const rawIdx = Math.floor(norm * scaleFreqs.length);
-      // Gently gravitate toward consonant chord degrees (0, 2, 4, 6...) for musical phrasing
-      noteIndex = this.shimmerStepIndex % 3 === 0 ? Math.min(scaleFreqs.length - 1, rawIdx & ~1) : rawIdx;
+      const targetIdx = Math.floor(norm * scaleFreqs.length);
+      // Stepwise melodic contour: move smoothly toward photo contour (max ±2 steps)
+      const delta = targetIdx - this.lastMelodyScaleIndex;
+      const maxStep = phrasePos === 0 ? 3 : 2;
+      const stepped = this.lastMelodyScaleIndex + clamp(delta, -maxStep, maxStep);
+      // Anchor phrase downbeats on consonant chord degrees (0, 2, 4, 6...)
+      noteIndex = clamp(
+        phrasePos === 0 || phrasePos === 5 ? stepped & ~1 : stepped,
+        0,
+        scaleFreqs.length - 1
+      );
     } else {
-      const stepOffsets = [0, 2, 4, 2, 6, 4, 3, 1] as const;
-      noteIndex = (stepOffsets[this.shimmerStepIndex % stepOffsets.length] ?? 0) % scaleFreqs.length;
+      const lyricalMotif = [0, 2, 4, 7, 6, 4, 2, 4] as const;
+      noteIndex = (lyricalMotif[phrasePos % lyricalMotif.length] ?? 0) % scaleFreqs.length;
     }
-    this.shimmerStepIndex += 1;
+    this.lastMelodyScaleIndex = noteIndex;
 
     const freq = scaleFreqs[noteIndex];
     if (freq === undefined || !Number.isFinite(freq) || freq <= 0) return;
 
-    const decaySec = activeSlice ? 1.7 + activeSlice.luminance * 0.85 : SHIMMER_DECAY_SEC;
+    const decaySec = activeSlice ? 1.45 + activeSlice.luminance * 0.75 : SHIMMER_DECAY_SEC;
     const endTime = startTime + SHIMMER_ATTACK_SEC + decaySec;
 
+    // Harp / celesta voice: pure fundamental + warm 2nd harmonic + delicate bell 3rd transient
     const sineOsc = ctx.createOscillator();
     sineOsc.type = 'sine';
     sineOsc.frequency.setValueAtTime(freq, startTime);
 
-    // Delicate octave harmonic overtone (soft celesta sparkle)
     const triOsc = ctx.createOscillator();
     triOsc.type = 'triangle';
     triOsc.frequency.setValueAtTime(freq * 2, startTime);
 
-    const triMixGain = createGainNode(ctx, 0.08);
+    const bellOsc = ctx.createOscillator();
+    bellOsc.type = 'sine';
+    bellOsc.frequency.setValueAtTime(freq * 3, startTime);
+
+    const sliceSemanticBoost = activeSlice ? clamp(activeSlice.semanticBoost ?? 0, 0, 0.35) : 0;
+    const triMixGain = createGainNode(ctx, 0.14 + sliceSemanticBoost * 0.12);
+    const bellMixGain = createGainNode(ctx, MIN_GAIN);
+    bellMixGain.gain.setValueAtTime(MIN_GAIN, startTime);
+    bellMixGain.gain.exponentialRampToValueAtTime(0.065, startTime + 0.012);
+    bellMixGain.gain.exponentialRampToValueAtTime(MIN_GAIN, startTime + 0.22);
+
     const moteGain = createGainNode(ctx, MIN_GAIN);
-    const peakGain = activeSlice ? clamp(0.08 + activeSlice.luminance * 0.08, 0.07, 0.16) : 0.12;
+    const basePeak = activeSlice
+      ? clamp(0.15 + activeSlice.luminance * 0.09 + sliceSemanticBoost * 0.06, 0.14, 0.27)
+      : 0.19;
+    const peakGain = clamp(basePeak * velocityScale, 0.08, 0.28);
 
     moteGain.gain.setValueAtTime(MIN_GAIN, startTime);
     moteGain.gain.exponentialRampToValueAtTime(
@@ -1653,37 +1900,56 @@ export class SoundEngine {
     );
     moteGain.gain.exponentialRampToValueAtTime(MIN_GAIN, endTime);
 
+    const panner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+    if (panner) {
+      const panPos = sliceIdx >= 0 && this.spatialSlices.length > 1
+        ? clamp(-0.52 + (sliceIdx / (this.spatialSlices.length - 1)) * 1.04, -0.58, 0.58)
+        : clamp(Math.sin(phrasePos * 1.1) * 0.38, -0.5, 0.5);
+      panner.pan.setValueAtTime(panPos, startTime);
+    }
+
     sineOsc.connect(moteGain);
     triOsc.connect(triMixGain);
     triMixGain.connect(moteGain);
-    moteGain.connect(nodes.shimmerInputGain);
+    bellOsc.connect(bellMixGain);
+    bellMixGain.connect(moteGain);
+    if (panner) {
+      moteGain.connect(panner);
+      panner.connect(nodes.shimmerInputGain);
+    } else {
+      moteGain.connect(nodes.shimmerInputGain);
+    }
 
-    const moteEntry: ActiveMote = {
-      sineOsc,
-      triOsc,
-      triMixGain,
-      moteGain,
+    const voiceEntry: ActiveVoice = {
+      oscs: [sineOsc, triOsc, bellOsc],
+      gains: [triMixGain, bellMixGain, moteGain],
+      panner,
     };
-    this.activeMotes.add(moteEntry);
+    this.activeMotes.add(voiceEntry);
 
-    let remainingOscs = 2;
+    let remainingOscs = 3;
     const handleOscEnded = (osc: OscillatorNode): void => {
       safeDisconnect(osc);
       remainingOscs -= 1;
       if (remainingOscs <= 0) {
         safeDisconnect(triMixGain);
+        safeDisconnect(bellMixGain);
         safeDisconnect(moteGain);
-        this.activeMotes.delete(moteEntry);
+        safeDisconnect(panner);
+        this.activeMotes.delete(voiceEntry);
       }
     };
 
     sineOsc.onended = () => handleOscEnded(sineOsc);
     triOsc.onended = () => handleOscEnded(triOsc);
+    bellOsc.onended = () => handleOscEnded(bellOsc);
 
     sineOsc.start(startTime);
     triOsc.start(startTime);
+    bellOsc.start(startTime);
     sineOsc.stop(endTime);
     triOsc.stop(endTime);
+    bellOsc.stop(endTime);
   }
 
   private getDocumentTarget(): Pick<

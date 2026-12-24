@@ -9,7 +9,9 @@ import type {
 } from '../types.js';
 import { isValidPostcardId } from '../middleware/security.js';
 
-export const DATA_DIR = path.resolve(process.env.DATA_DIR || './data');
+export const DATA_DIR = path.resolve(
+  process.env.VESPER_DATA_DIR || process.env.DATA_DIR || './data'
+);
 export const POSTCARDS_DIR = path.join(DATA_DIR, 'postcards');
 const INDEX_PATH = path.join(DATA_DIR, 'index.json');
 
@@ -121,6 +123,15 @@ async function rebuildIndexFromDisk(): Promise<IndexManifest> {
 }
 
 export async function initStore(): Promise<void> {
+  if (
+    process.env.NODE_ENV === 'production' &&
+    !process.env.VESPER_DATA_DIR &&
+    !process.env.DATA_DIR
+  ) {
+    console.warn(
+      `[vesper] Warning: storing postcards at default ephemeral path "${DATA_DIR}". Set VESPER_DATA_DIR to a persistent volume in production.`
+    );
+  }
   await fs.mkdir(POSTCARDS_DIR, { recursive: true });
 
   await runWithIndexLock(async () => {

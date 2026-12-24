@@ -7,6 +7,7 @@ import { DARKROOM_LENSES, DARKROOM_STEMS, lensToIndex } from '../constants/acts'
 import type {
   AcousticLens,
   ImageAnalysisResult,
+  MirageStatus,
   PixelProbeSample,
   StemRole,
 } from '../types/postcard';
@@ -22,6 +23,9 @@ import type { StudioPhotoState } from './PublishSheet';
 export interface DarkroomStudioProps {
   photo: StudioPhotoState;
   analysis: ImageAnalysisResult;
+  mirageStatus?: MirageStatus;
+  isAnalyzing?: boolean;
+  isPublishOpen?: boolean;
   isAudioPlaying: boolean;
   lens: AcousticLens;
   stemLevels: Record<StemRole, number>;
@@ -51,9 +55,29 @@ function pctToDbLabel(pct: number): string {
   return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)} dB`;
 }
 
+function isArrowKeyOwnedByTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (
+    target.tagName === 'INPUT' ||
+    target.tagName === 'TEXTAREA' ||
+    target.tagName === 'SELECT' ||
+    target.isContentEditable
+  ) {
+    return true;
+  }
+  const widget = target.closest('[role="slider"], [role="radiogroup"], [role="radio"]');
+  if (widget && !widget.classList.contains('dk-studio-ruler')) {
+    return true;
+  }
+  return false;
+}
+
 export function DarkroomStudio({
   photo,
   analysis,
+  mirageStatus = 'idle',
+  isAnalyzing = false,
+  isPublishOpen = false,
   isAudioPlaying,
   lens,
   stemLevels,
@@ -109,6 +133,32 @@ export function DarkroomStudio({
 
   const keySig = formatKeySignature(analysis.recipe.rootMidi, analysis.recipe.mode);
   const lensIndex = lensToIndex(lens);
+
+  const activeSliceRef = useRef<number>(0);
+
+  useEffect(() => {
+    activeSliceRef.current = activeSlice;
+  }, [activeSlice]);
+
+  useEffect(() => {
+    const handleGlobalSliceKeys = (e: KeyboardEvent): void => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (isPublishOpen || cameraOpen || e.defaultPrevented) return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (isArrowKeyOwnedByTarget(e.target)) return;
+
+      e.preventDefault();
+      const delta = e.key === 'ArrowRight' ? 1 : -1;
+      const current = soundEngine.getActiveSliceIndex();
+      const base = current >= 0 ? current : activeSliceRef.current;
+      const next = (base + delta + SPATIAL_SLICE_COUNT) % SPATIAL_SLICE_COUNT;
+      soundEngine.setPlayheadPhase(next / SPATIAL_SLICE_COUNT);
+      activeSliceRef.current = next;
+      setActiveSlice(next);
+    };
+    window.addEventListener('keydown', handleGlobalSliceKeys);
+    return () => window.removeEventListener('keydown', handleGlobalSliceKeys);
+  }, [cameraOpen, isPublishOpen]);
 
   useEffect(() => {
     setProbeState(null);
@@ -468,7 +518,7 @@ export function DarkroomStudio({
                   </div>
                 </div>
 
-                {/* L3: 44px Leica Optical Reticle + Floating Liquid Glass Chip */}
+                {/* L3: 44px Leica Optical Reticle + Edge-Clamped Floating Liquid Glass Chip */}
                 {probeState ? (
                   <div
                     className="dk-reticle-anchor"
@@ -480,19 +530,52 @@ export function DarkroomStudio({
                     <div className="dk-leica-reticle" />
                     <div
                       className={`dk-reticle-chip${probeState.yPct < 20 ? ' is-below' : ''}`}
+                      style={
+                        probeState.xPct < 18
+                          ? { left: 0, transform: probeState.yPct < 20 ? 'translate(0, 14px)' : 'translate(0, calc(-100% - 14px))' }
+                          : probeState.xPct > 82
+                            ? { left: 'auto', right: 0, transform: probeState.yPct < 20 ? 'translate(0, 14px)' : 'translate(0, calc(-100% - 14px))' }
+                            : undefined
+                      }
                     >
                       <span
                         className="dk-reticle-dot"
                         style={{ backgroundColor: probeState.sample.hex }}
                       />
                       <span>
-                        {`${probeState.sample.noteName} · ${probeState.sample.hex}`}
+                        {probeState.sample.objectName
+                          ? `${probeState.sample.noteName} · ${probeState.sample.hex} · ${probeState.sample.objectName.toUpperCase()}`
+                          : `${probeState.sample.noteName} · ${probeState.sample.hex}`}
                       </span>
                     </div>
                   </div>
                 ) : null}
               </>
             )}
+            {isAnalyzing ? (
+              <div
+                className="dk-developing-scrim"
+                role="status"
+                aria-live="polite"
+                aria-busy="true"
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  zIndex: 12,
+                  display: 'grid',
+                  placeItems: 'center',
+                  background: 'rgba(14, 11, 9, 0.58)',
+                  backdropFilter: 'blur(4px)',
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: '11px',
+                  letterSpacing: '0.14em',
+                  textTransform: 'uppercase',
+                  color: 'var(--accent-amber)',
+                }}
+              >
+                Developing print…
+              </div>
+            ) : null}
           </div>
 
           {/* L2: Scrubbable 24-Tick Micro-Ruler (or Camera Shutter Bar) */}
@@ -545,18 +628,6 @@ export function DarkroomStudio({
               }}
               onPointerUp={() => setIsScrubbingRuler(false)}
               onPointerCancel={() => setIsScrubbingRuler(false)}
-              onKeyDown={(e) => {
-                if (e.key === 'ArrowRight') {
-                  const next = (activeSlice + 1) % SPATIAL_SLICE_COUNT;
-                  soundEngine.setPlayheadPhase(next / SPATIAL_SLICE_COUNT);
-                  setActiveSlice(next);
-                } else if (e.key === 'ArrowLeft') {
-                  const next =
-                    (activeSlice - 1 + SPATIAL_SLICE_COUNT) % SPATIAL_SLICE_COUNT;
-                  soundEngine.setPlayheadPhase(next / SPATIAL_SLICE_COUNT);
-                  setActiveSlice(next);
-                }
-              }}
             >
               <div className="dk-studio-ruler__ticks">
                 {RULER_INDICES.map((i) => (
@@ -619,7 +690,7 @@ export function DarkroomStudio({
         {/* Desktop Title & Key Signature */}
         <div className="dk-console-meta-block">
           <h1 className="dk-studio-title">
-            {photo.caption.trim() || `${keySig} Study`}
+            {photo.caption.trim() || analysis.semantic?.autoTitle || `${keySig} Study`}
           </h1>
           <p className="dk-studio-specs">
             {`${keySig} · ${analysis.bpm} BPM · ${analysis.kelvinEstimate}K`}
@@ -799,7 +870,13 @@ export function DarkroomStudio({
             ))}
           </div>
           <div className="dk-console-spectrum__meta">
-            <span>OPTICAL HARMONICS</span>
+            <span>
+              {analysis.semantic
+                ? 'OPTICAL + MIRAGE'
+                : mirageStatus === 'loading' || mirageStatus === 'analyzing'
+                  ? 'OPTICAL · MIRAGE SCAN'
+                  : 'OPTICAL HARMONICS'}
+            </span>
             <span>{`${analysis.kelvinEstimate}K · 48KHZ`}</span>
           </div>
         </div>

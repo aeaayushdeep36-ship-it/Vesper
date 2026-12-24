@@ -852,6 +852,7 @@ export function DarkroomPrismCanvas({
       }
 
       const {
+        mode: curMode,
         lens: curLens,
         palette: pal,
         revealStartMs: revStart,
@@ -869,8 +870,9 @@ export function DarkroomPrismCanvas({
       smoothPtrY += (pTarget.y - smoothPtrY) * 0.16;
       smoothPtrDown += (pTarget.down - smoothPtrDown) * 0.2;
 
+      const inStudio = curMode === 'studio' && curHasPhoto;
       let uReveal = 0;
-      if (curHasPhoto) {
+      if (inStudio) {
         if (revStart === null || reduced) {
           uReveal = 1;
         } else {
@@ -899,7 +901,7 @@ export function DarkroomPrismCanvas({
         gl.uniform3f(uniforms.uPaletteWarm ?? null, pal.warm[0], pal.warm[1], pal.warm[2]);
         gl.uniform3f(uniforms.uPaletteMid ?? null, pal.mid[0], pal.mid[1], pal.mid[2]);
         gl.uniform3f(uniforms.uPaletteDeep ?? null, pal.deep[0], pal.deep[1], pal.deep[2]);
-        gl.uniform1f(uniforms.uHasPhoto ?? null, curHasPhoto ? 1.0 : 0.0);
+        gl.uniform1f(uniforms.uHasPhoto ?? null, inStudio ? 1.0 : 0.0);
 
         if (isWebGL2) {
           gl.drawArrays(gl.TRIANGLES, 0, 3);

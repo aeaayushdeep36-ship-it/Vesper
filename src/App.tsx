@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent, JSX } from 'react';
+import { unlockSharedAudioContext } from './audio/audioContext';
 import { analyzeImageFileFull } from './audio/imageAnalyzer';
 import { previewSynth } from './audio/previewSynth';
 import { formatKeySignature } from './audio/scales';
+import { fuseOpticalAndMirage } from './audio/semanticFusion';
 import { soundEngine } from './audio/soundEngine';
+import { themeMusic } from './audio/themeMusic';
 import { DarkroomStory } from './components/DarkroomStory';
 import { DarkroomStudio } from './components/DarkroomStudio';
+import { EntryMusicModal } from './components/EntryMusicModal';
 import { IosSilentHint } from './components/IosSilentHint';
 import { PostcardView } from './components/PostcardView';
 import { PublishSheet } from './components/PublishSheet';
@@ -14,9 +18,16 @@ import { Toast } from './components/Toast';
 import type {
   AcousticLens,
   ImageAnalysisResult,
+  MirageStatus,
   StemRole,
 } from './types/postcard';
-import { compressImageFile } from './utils/imageCompress';
+import {
+  compressImageFile,
+  IMAGE_FILE_ACCEPT,
+  isCandidateImageFile,
+} from './utils/imageCompress';
+import { deriveMixedRecipe } from './utils/recipeMix';
+import { mirageClient } from './vision/mirageClient';
 import { DEFAULT_DARKROOM_PALETTE } from './constants/acts';
 import type { DarkroomPaletteRgb } from './constants/acts';
 import { DarkroomPrismCanvas } from './webgl/DarkroomPrismCanvas';
@@ -73,10 +84,23 @@ export function App(): JSX.Element {
   return <VesperDarkroomApp />;
 }
 
+function loadImageElementFromDataUrl(dataUrl: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Failed to decode photograph for Mirage'));
+    img.src = dataUrl;
+  });
+}
+
 function VesperDarkroomApp(): JSX.Element {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const dragDepthRef = useRef<number>(0);
+  const photoTokenRef = useRef<number>(0);
+  const manualStemsRef = useRef<Set<StemRole>>(new Set());
+  const lensRef = useRef<AcousticLens>('natural');
 
   const scrollProgressRef = useRef<number>(0);
   const waveformBufRef = useRef<Uint8Array<ArrayBuffer>>(new Uint8Array(new ArrayBuffer(256)));
@@ -87,6 +111,7 @@ function VesperDarkroomApp(): JSX.Element {
   });
 
   const [view, setView] = useState<'story' | 'studio'>('story');
+  const [entryPromptOpen, setEntryPromptOpen] = useState<boolean>(true);
   const [photo, setPhoto] = useState<StudioPhotoState | null>(null);
   const [analysis, setAnalysis] = useState<ImageAnalysisResult | null>(null);
   const [palette, setPalette] = useState<DarkroomPaletteRgb>(DEFAULT_DARKROOM_PALETTE);
@@ -105,11 +130,51 @@ function VesperDarkroomApp(): JSX.Element {
   const [soloRole, setSoloRole] = useState<StemRole | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [mirageStatus, setMirageStatus] = useState<MirageStatus>(() =>
+    mirageClient.getStatus()
+  );
   const [prefersReducedMotion] = useState<boolean>(readReducedMotion);
 
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => mirageClient.subscribeStatus(setMirageStatus), []);
+  useEffect(() => {
+    lensRef.current = lens;
+  }, [lens]);
+
+  // FCP-safe idle warm-up for Cactus Mirage WASM
+  useEffect(() => {
+    let idleId: number | null = null;
+    const timer = window.setTimeout(() => {
+      const ric = (
+        window as unknown as {
+          requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        }
+      ).requestIdleCallback;
+      if (typeof ric === 'function') {
+        idleId = ric(() => mirageClient.warmUp(), { timeout: 2500 });
+      } else {
+        mirageClient.warmUp();
+      }
+    }, 1400);
+    return () => {
+      window.clearTimeout(timer);
+      const cic = (
+        window as unknown as { cancelIdleCallback?: (id: number) => void }
+      ).cancelIdleCallback;
+      if (idleId !== null && typeof cic === 'function') {
+        cic(idleId);
+      }
+    };
+  }, []);
+
   const showToast = useCallback((message: string): void => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
     setToastMessage(message);
-    window.setTimeout(() => {
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
       setToastMessage((prev) => (prev === message ? null : prev));
     }, 3200);
   }, []);
@@ -150,6 +215,7 @@ function VesperDarkroomApp(): JSX.Element {
 
   const startOrUpdateAudio = useCallback(
     async (nextAnalysis: ImageAnalysisResult, activeLens: AcousticLens): Promise<void> => {
+      themeMusic.suspendForStudio();
       previewSynth.stopAll();
       const recipeWithLens = { ...nextAnalysis.recipe, lens: activeLens };
       try {
@@ -179,15 +245,24 @@ function VesperDarkroomApp(): JSX.Element {
 
   const developFile = useCallback(
     async (file: File, sourceBadge = 'Photograph'): Promise<void> => {
+      // Unlock shared AudioContext synchronously inside user gesture BEFORE any await
+      unlockSharedAudioContext();
+      setEntryPromptOpen(false);
+      themeMusic.suspendForStudio();
+      previewSynth.stopAll();
       setIsAnalyzing(true);
       setError(null);
+      const token = ++photoTokenRef.current;
+      manualStemsRef.current.clear();
       try {
-        const [compressed, fullAnalysis] = await Promise.all([
-          compressImageFile(file),
-          analyzeImageFileFull(file),
-        ]);
+        // Compress/decode once first so HEIC never double-decodes
+        const compressed = await compressImageFile(file);
+        if (photoTokenRef.current !== token) return;
+        const fullAnalysis = await analyzeImageFileFull(compressed.blob);
+        if (photoTokenRef.current !== token) return;
 
-        const recipeWithLens = { ...fullAnalysis.recipe, lens };
+        const activeLens = lensRef.current;
+        const recipeWithLens = { ...fullAnalysis.recipe, lens: activeLens };
         const nextAnalysis: ImageAnalysisResult = {
           ...fullAnalysis,
           recipe: recipeWithLens,
@@ -213,13 +288,58 @@ function VesperDarkroomApp(): JSX.Element {
           byteSize: compressed.byteSize,
           width: compressed.width,
           height: compressed.height,
+          exceedsCloudLimit: compressed.exceedsCloudLimit,
         });
         setView('studio');
 
-        await startOrUpdateAudio(nextAnalysis, lens);
+        await startOrUpdateAudio(nextAnalysis, activeLens);
         showToast(
           `${formatKeySignature(recipeWithLens.rootMidi, recipeWithLens.mode)} · ${nextAnalysis.bpm} BPM`
         );
+
+        // Dual-Plane Fusion: run Cactus Mirage WASM in parallel alongside optical math
+        void (async () => {
+          try {
+            const imgEl = await loadImageElementFromDataUrl(compressed.dataUrl);
+            const record = await mirageClient.analyzeImageSource(imgEl);
+            if (!record || photoTokenRef.current !== token) return;
+
+            const currentLens = lensRef.current;
+            const fusedBase = fuseOpticalAndMirage(nextAnalysis, record);
+            const fusedRecipe = { ...fusedBase.recipe, lens: currentLens };
+            const fusedAnalysis: ImageAnalysisResult = {
+              ...fusedBase,
+              recipe: fusedRecipe,
+            };
+
+            soundEngine.applyFusedRecipe(fusedRecipe, manualStemsRef.current);
+            setAnalysis(fusedAnalysis);
+            setPhoto((prev) =>
+              prev ? { ...prev, recipe: fusedRecipe } : prev
+            );
+            setStemLevels((prev) => ({
+              sub: manualStemsRef.current.has('sub')
+                ? prev.sub
+                : Math.round((fusedRecipe.swatches[0]?.gain ?? 0.85) * 100),
+              chord: manualStemsRef.current.has('chord')
+                ? prev.chord
+                : Math.round((fusedRecipe.swatches[1]?.gain ?? 0.75) * 100),
+              air: manualStemsRef.current.has('air')
+                ? prev.air
+                : Math.round((fusedRecipe.swatches[2]?.gain ?? 0.65) * 100),
+              shimmer: manualStemsRef.current.has('shimmer')
+                ? prev.shimmer
+                : Math.round((fusedRecipe.swatches[3]?.gain ?? 0.55) * 100),
+            }));
+
+            const label = fusedAnalysis.semantic?.autoTitle
+              ? `Mirage fused · ${fusedAnalysis.semantic.autoTitle}`
+              : `Mirage fused · ${record.objects.length} subjects`;
+            showToast(label);
+          } catch {
+            // Optical math remains active if Mirage WASM is unavailable
+          }
+        })();
       } catch (err) {
         setError(
           err instanceof Error && err.message
@@ -230,7 +350,7 @@ function VesperDarkroomApp(): JSX.Element {
         setIsAnalyzing(false);
       }
     },
-    [lens, showToast, startOrUpdateAudio]
+    [showToast, startOrUpdateAudio]
   );
 
   // Global clipboard paste support (⌘V / Ctrl+V) across all 5 acts & studio
@@ -310,6 +430,7 @@ function VesperDarkroomApp(): JSX.Element {
   const handleStemLevelChange = useCallback(
     (role: StemRole, levelPct: number): void => {
       const clamped = Math.min(100, Math.max(0, Math.round(levelPct)));
+      manualStemsRef.current.add(role);
       setStemLevels((prev) => ({ ...prev, [role]: clamped }));
       soundEngine.setStemGain(role, clamped / 100);
       if (soundEngine.getMutedStems()[role] && clamped > 0) {
@@ -414,11 +535,73 @@ function VesperDarkroomApp(): JSX.Element {
     e.preventDefault();
     dragDepthRef.current = 0;
     setIsDragActive(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file && file.type.startsWith('image/')) {
-      void developFile(file, 'Photograph');
+
+    const items = Array.from(e.dataTransfer.items ?? []);
+    const hasFolder = items.some((item) => {
+      try {
+        return item.webkitGetAsEntry?.()?.isDirectory === true;
+      } catch {
+        return false;
+      }
+    });
+    if (hasFolder) {
+      showToast('Folders cannot be opened. Please drop a single photo file.');
+      return;
     }
+
+    const files = Array.from(e.dataTransfer.files ?? []);
+    if (files.length === 0) {
+      showToast('Could not read that dropped item. Please drop a photo file.');
+      return;
+    }
+
+    const firstImage = files.find((f) => isCandidateImageFile(f));
+    if (!firstImage) {
+      showToast('Please drop a JPEG, PNG, WebP, or HEIC photograph.');
+      return;
+    }
+    if (firstImage.size === 0) {
+      showToast('That file is empty (0 bytes). Please choose another photograph.');
+      return;
+    }
+    if (files.length > 1) {
+      showToast('Opening the first photograph only.');
+    }
+    void developFile(firstImage, 'Photograph');
   };
+
+  const handleBackToStory = useCallback((): void => {
+    if (soundEngine.isPlaying()) {
+      void soundEngine.pause();
+      setIsAudioPlaying(false);
+    }
+    setView('story');
+    themeMusic.resumeFromStudio();
+  }, []);
+
+  const handleEnterWithMusic = useCallback((): void => {
+    themeMusic.enableAndPlay();
+    setEntryPromptOpen(false);
+  }, []);
+
+  const handleEnterQuietly = useCallback((): void => {
+    themeMusic.disable();
+    setEntryPromptOpen(false);
+  }, []);
+
+  const derivedPhoto = useMemo<StudioPhotoState | null>(() => {
+    if (!photo) return null;
+    return {
+      ...photo,
+      recipe: deriveMixedRecipe(photo.recipe, {
+        stemLevels,
+        mutedStems,
+        soloRole,
+        lens,
+        semantic: analysis?.semantic,
+      }),
+    };
+  }, [analysis?.semantic, lens, mutedStems, photo, soloRole, stemLevels]);
 
   const isStudioVisible = view === 'studio' && photo !== null && analysis !== null;
 
@@ -437,7 +620,7 @@ function VesperDarkroomApp(): JSX.Element {
         pointerRef={pointerRef}
         getStemRms={getStemRmsForShader}
         lens={lens}
-        palette={palette}
+        palette={isStudioVisible ? palette : DEFAULT_DARKROOM_PALETTE}
         revealStartMs={revealStartMs}
         hasPhoto={photo !== null}
         prefersReducedMotion={prefersReducedMotion}
@@ -455,7 +638,7 @@ function VesperDarkroomApp(): JSX.Element {
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        accept={IMAGE_FILE_ACCEPT}
         className="vesper-sr-only"
         onChange={handleFileChange}
         aria-label="Choose a photograph to convert to audio"
@@ -472,8 +655,11 @@ function VesperDarkroomApp(): JSX.Element {
 
       {isStudioVisible ? (
         <DarkroomStudio
-          photo={photo}
+          photo={derivedPhoto ?? photo}
           analysis={analysis}
+          mirageStatus={mirageStatus}
+          isAnalyzing={isAnalyzing}
+          isPublishOpen={isPublishOpen}
           isAudioPlaying={isAudioPlaying}
           lens={lens}
           stemLevels={stemLevels}
@@ -481,7 +667,7 @@ function VesperDarkroomApp(): JSX.Element {
           soloRole={soloRole}
           error={error}
           prefersReducedMotion={prefersReducedMotion}
-          onBackToStory={() => setView('story')}
+          onBackToStory={handleBackToStory}
           onTogglePlayPause={() => void handleTogglePlayPause()}
           onUnlockAudioIfNeeded={handleUnlockIfNeeded}
           onLensChange={handleLensChange}
@@ -506,14 +692,17 @@ function VesperDarkroomApp(): JSX.Element {
           onLensChange={handleLensChange}
           onTriggerUpload={() => fileInputRef.current?.click()}
           onTriggerCamera={() => cameraInputRef.current?.click()}
-          onReturnToStudio={() => setView('studio')}
+          onReturnToStudio={() => {
+            themeMusic.suspendForStudio();
+            setView('studio');
+          }}
         />
       )}
 
-      {photo ? (
+      {derivedPhoto ? (
         <PublishSheet
           open={isPublishOpen}
-          photo={photo}
+          photo={derivedPhoto}
           onClose={() => setIsPublishOpen(false)}
           onCaptionChange={(caption) =>
             setPhoto((prev) => (prev ? { ...prev, caption } : prev))
@@ -526,6 +715,12 @@ function VesperDarkroomApp(): JSX.Element {
           onNotify={showToast}
         />
       ) : null}
+
+      <EntryMusicModal
+        open={entryPromptOpen && !isStudioVisible}
+        onEnterWithMusic={handleEnterWithMusic}
+        onEnterQuietly={handleEnterQuietly}
+      />
 
       <IosSilentHint visible={isAudioUnlocked} />
       <Toast message={toastMessage} />

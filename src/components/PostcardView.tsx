@@ -56,6 +56,18 @@ export function PostcardView({ postcardId }: PostcardViewProps): JSX.Element {
   const [prefersReducedMotion] = useState<boolean>(readReducedMotion);
 
   useEffect(() => {
+    const prev = document.documentElement.getAttribute('data-view');
+    document.documentElement.setAttribute('data-view', 'postcard');
+    return () => {
+      if (prev) {
+        document.documentElement.setAttribute('data-view', prev);
+      } else {
+        document.documentElement.removeAttribute('data-view');
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     const controller = new AbortController();
     setLoadState({ status: 'loading' });
     setAnalysis(null);

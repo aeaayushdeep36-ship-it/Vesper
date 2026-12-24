@@ -7,3 +7,6 @@ data/
 *.log
 .DS_Store
 Thumbs.db
+
+# Prevent unused AI Studio mockup exports from bloating public/ and dist/
+public/assets/aistudio/

@@ -1,0 +1,157 @@
+/* Transparent Glassmorphic Entry Music Prompt — Warm Darkroom Optics */
+
+.dk-entry-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(14, 11, 9, 0.34);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  animation: dk-entry-fade-in 360ms ease both;
+}
+
+@keyframes dk-entry-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.dk-entry-card {
+  width: min(100%, 420px);
+  padding: 30px 28px 26px;
+  border-radius: 18px;
+  background: rgba(14, 11, 9, 0.44);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  backdrop-filter: blur(22px) saturate(135%);
+  border: 1px solid rgba(242, 180, 99, 0.28);
+  box-shadow:
+    0 28px 80px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 240, 214, 0.14);
+  text-align: center;
+  color: var(--ink-primary);
+  animation: dk-entry-rise 420ms var(--ease-darkroom, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+@keyframes dk-entry-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.dk-entry-eyebrow {
+  margin: 0 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent-amber);
+}
+
+.dk-entry-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent-amber);
+  box-shadow: 0 0 10px rgba(242, 180, 99, 0.8);
+}
+
+.dk-entry-title {
+  margin: 0 0 10px;
+  font-family: var(--font-splice);
+  font-weight: 400;
+  font-size: clamp(2.1rem, 6vw, 2.75rem);
+  line-height: 1.05;
+  color: var(--ink-primary);
+}
+
+.dk-entry-title em {
+  font-style: italic;
+  color: var(--accent-amber);
+}
+
+.dk-entry-desc {
+  margin: 0 0 24px;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: rgba(244, 239, 232, 0.78);
+}
+
+.dk-entry-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dk-entry-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: transform 160ms ease, background 160ms ease, border-color 160ms ease;
+}
+
+.dk-entry-btn:active {
+  transform: scale(0.985);
+}
+
+.dk-entry-btn--primary {
+  border: 1px solid var(--accent-amber);
+  background: rgba(242, 180, 99, 0.92);
+  color: var(--bg-obsidian);
+  font-weight: 600;
+  box-shadow: 0 0 24px rgba(242, 180, 99, 0.25);
+}
+
+.dk-entry-btn--primary:hover {
+  background: #f6c47f;
+}
+
+.dk-entry-btn--ghost {
+  border: 1px solid rgba(244, 239, 232, 0.22);
+  background: rgba(14, 11, 9, 0.32);
+  color: var(--ink-primary);
+}
+
+.dk-entry-btn--ghost:hover {
+  border-color: rgba(242, 180, 99, 0.45);
+  background: rgba(35, 23, 16, 0.55);
+}
+
+.dk-entry-btn:focus-visible,
+.dk-sound-toggle:focus-visible {
+  outline: 2px solid var(--accent-amber);
+  outline-offset: 2px;
+}
+
+/* Header Sound Toggle Pill (Story Homepage) */
+.dk-sound-toggle.is-on {
+  border-color: rgba(242, 180, 99, 0.45);
+  color: var(--accent-amber);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dk-entry-backdrop,
+  .dk-entry-card,
+  .dk-entry-btn {
+    animation: none !important;
+    transition: none !important;
+  }
+}

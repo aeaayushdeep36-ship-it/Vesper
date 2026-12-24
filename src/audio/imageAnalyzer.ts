@@ -8,6 +8,7 @@ import type {
   SwatchRecord,
 } from '../types/postcard';
 import { hueToRootMidi, midiToNoteName, SCALES_BY_MODE } from './scales';
+import { findObjectAtNormalizedPoint } from './semanticFusion';
 
 export const ANALYSIS_SIZE = 96;
 export const SPATIAL_SLICE_COUNT = 24;
@@ -723,7 +724,11 @@ export function probePixelAt(
   const degree = scaleIntervals[stepIdx % scaleIntervals.length] ?? 0;
   const midiNote = analysis.recipe.rootMidi + 12 + octave * 12 + degree;
 
-  return {
+  const semanticHit = analysis.semantic
+    ? findObjectAtNormalizedPoint(analysis.semantic.record.objects, cx, cy)
+    : null;
+
+  const sample: PixelProbeSample = {
     xNorm: cx,
     yNorm: cy,
     luminance,
@@ -734,6 +739,13 @@ export function probePixelAt(
     midiNote,
     noteName: midiToNoteName(midiNote),
   };
+  if (semanticHit) {
+    sample.objectName = semanticHit.objectName;
+    if (semanticHit.material) {
+      sample.material = semanticHit.material;
+    }
+  }
+  return sample;
 }
 
 function getSourceDimensions(source: CanvasImageSource): {

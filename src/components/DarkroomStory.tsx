@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { JSX, PointerEvent as ReactPointerEvent } from 'react';
 import { previewSynth } from '../audio/previewSynth';
+import { themeMusic } from '../audio/themeMusic';
 import {
   computeActState,
   DARKROOM_LENSES,
@@ -28,6 +29,66 @@ export interface DarkroomStoryProps {
 
 const RULER_TICKS = Array.from({ length: 24 }, (_, i) => i + 1);
 
+interface StemWaveSet {
+  primary: string;
+  echoA: string;
+  echoB: string;
+  duration: string;
+}
+
+/**
+ * Builds a seamless 2-period SVG polyline (x = 0..480, period = 240) so
+ * translating -50% loops continuously with zero seam.
+ */
+function sampleWavePath(
+  fn: (phaseRad: number) => number,
+  samples = 144,
+  midY = 20
+): string {
+  const parts: string[] = [];
+  for (let i = 0; i <= samples; i++) {
+    const t = i / samples;
+    const x = (t * 480).toFixed(1);
+    const phase = t * 2 * Math.PI * 2; // 2 identical 240px periods
+    const y = (midY + fn(phase)).toFixed(2);
+    parts.push(`${i === 0 ? 'M' : 'L'}${x} ${y}`);
+  }
+  return parts.join(' ');
+}
+
+const STEM_WAVE_PATHS: Record<StemRole, StemWaveSet> = {
+  sub: {
+    primary: sampleWavePath((p) => -11.5 * Math.sin(p), 96),
+    echoA: sampleWavePath((p) => -7.8 * Math.sin(p - 0.35), 96),
+    echoB: sampleWavePath((p) => -4.2 * Math.sin(p - 0.72), 96),
+    duration: '11s',
+  },
+  chord: {
+    primary: sampleWavePath((p) => -9.2 * Math.sin(p * 2) - 2.4 * Math.sin(p * 3), 120),
+    echoA: sampleWavePath((p) => -8.4 * Math.sin(p * 2 + 1.55), 120),
+    echoB: sampleWavePath((p) => -5.5 * Math.sin(p * 2 + 3.05), 120),
+    duration: '8.5s',
+  },
+  air: {
+    primary: sampleWavePath((p) => -10.4 * Math.sin(p * 5) * (0.86 + 0.14 * Math.cos(p)), 160),
+    echoA: sampleWavePath((p) => -7.2 * Math.sin(p * 5 - 0.75) * (0.82 + 0.18 * Math.sin(p)), 160),
+    echoB: sampleWavePath((p) => -4.1 * Math.sin(p * 5 - 1.45), 160),
+    duration: '6.2s',
+  },
+  shimmer: {
+    primary: sampleWavePath(
+      (p) => -11.2 * Math.sin(p * 13) * (0.35 + 0.65 * Math.abs(Math.sin(p * 1.5 + 0.4))),
+      220
+    ),
+    echoA: sampleWavePath(
+      (p) => -7.4 * Math.sin(p * 13 + 1.1) * (0.3 + 0.7 * Math.abs(Math.cos(p * 1.5))),
+      220
+    ),
+    echoB: sampleWavePath((p) => -3.4 * Math.sin(p * 13 + 2.2), 220),
+    duration: '4.6s',
+  },
+};
+
 export function DarkroomStory({
   scrollProgressRef,
   pointerRef,
@@ -47,6 +108,9 @@ export function DarkroomStory({
   const [revealedActs, setRevealedActs] = useState<ReadonlySet<number>>(() => new Set([0]));
   const [activeStemIdx, setActiveStemIdx] = useState<number>(1);
   const [hearLightOn, setHearLightOn] = useState<boolean>(false);
+  const [themeMusicOn, setThemeMusicOn] = useState<boolean>(
+    () => themeMusic.isEnabled() && themeMusic.isPlaying()
+  );
   const [playgroundChip, setPlaygroundChip] = useState<{
     x: number;
     y: number;
@@ -111,9 +175,21 @@ export function DarkroomStory({
   }, [pointerRef]);
 
   useEffect(() => {
+    const unsubscribe = previewSynth.subscribeHearLightState((playing) => {
+      setHearLightOn(playing);
+      themeMusic.setDucked(playing);
+    });
     return () => {
+      unsubscribe();
+      themeMusic.setDucked(false);
       previewSynth.stopAll();
     };
+  }, []);
+
+  useEffect(() => {
+    return themeMusic.subscribe((snap) => {
+      setThemeMusicOn(snap.enabled && snap.playing);
+    });
   }, []);
 
   const jumpToAct = (actIndex: number): void => {
@@ -124,8 +200,7 @@ export function DarkroomStory({
   };
 
   const handleToggleHearLight = (): void => {
-    const playing = previewSynth.toggleHearLight();
-    setHearLightOn(playing);
+    previewSynth.toggleHearLight();
   };
 
   const handleAuditionStem = (role: StemRole, idx: number): void => {
@@ -187,6 +262,17 @@ export function DarkroomStory({
         </button>
 
         <div className="dk-story-header__actions">
+          <button
+            type="button"
+            className={`dk-pill dk-pill--glass dk-sound-toggle${themeMusicOn ? ' is-on' : ''}`}
+            onClick={() => themeMusic.toggle()}
+            aria-pressed={themeMusicOn}
+            aria-label={themeMusicOn ? 'Mute background music' : 'Play background music'}
+          >
+            {themeMusicOn ? <span className="dk-live-dot" aria-hidden="true" /> : null}
+            <span>{themeMusicOn ? 'Music On' : 'Music Off'}</span>
+          </button>
+
           {hasLoadedPhoto ? (
             <button
               type="button"
@@ -386,33 +472,57 @@ export function DarkroomStory({
           <div className="dk-act3-right">
             <ChladniChamber activeStemIdx={activeStemIdx} />
 
-            <div className="dk-stem-ledger" role="list" aria-label="Four acoustic stems">
+            <ul
+              className="dk-stem-ledger"
+              aria-label="Four acoustic stems"
+              style={{ listStyle: 'none', margin: 0, padding: 0 }}
+            >
               {DARKROOM_STEMS.map((stem, idx) => {
                 const isFocused = activeStemIdx === idx;
+                const wave = STEM_WAVE_PATHS[stem.role];
                 return (
-                  <button
-                    key={stem.role}
-                    type="button"
-                    role="listitem"
-                    className={`dk-stem-row${isFocused ? ' is-active' : ''}`}
-                    onClick={() => handleAuditionStem(stem.role, idx)}
-                  >
-                    <span className="dk-stem-row__idx">
-                      <span className="dk-stem-dot" aria-hidden="true" />
-                      {stem.indexCode}
-                    </span>
-                    <span className="dk-stem-row__name">{stem.label}</span>
-                    <span className="dk-stem-row__leader" aria-hidden="true" />
-                    <span className="dk-stem-row__poetic">{stem.poeticRole}</span>
-                    <span className="dk-stem-row__leader" aria-hidden="true" />
-                    <span className="dk-stem-row__freq">{stem.freqTag}</span>
-                    <span className="dk-stem-row__meter" aria-hidden="true">
-                      <span className="dk-stem-row__meter-fill" />
-                    </span>
-                  </button>
+                  <li key={stem.role} style={{ listStyle: 'none' }}>
+                    <button
+                      type="button"
+                      className={`dk-stem-row dk-stem-row--${stem.role}${isFocused ? ' is-active' : ''}`}
+                      aria-pressed={isFocused}
+                      onClick={() => handleAuditionStem(stem.role, idx)}
+                    >
+                      <span className="dk-stem-row__meta">
+                        <span className="dk-stem-row__head">
+                          <span className="dk-stem-row__idx">{stem.indexCode}</span>
+                          <span className="dk-stem-row__name">{stem.label}</span>
+                        </span>
+                        <span className="dk-stem-row__sub">
+                          <span className="dk-stem-row__poetic">{stem.poeticRole}</span>
+                          <span className="dk-stem-row__freq">{stem.freqTag}</span>
+                        </span>
+                      </span>
+
+                      <span
+                        className="dk-stem-row__wave"
+                        aria-hidden="true"
+                        style={{ '--wave-dur': wave.duration } as React.CSSProperties}
+                      >
+                        <svg
+                          className="dk-stem-wave__svg"
+                          viewBox="0 0 480 40"
+                          preserveAspectRatio="none"
+                        >
+                          <path className="dk-stem-wave__echo-b" d={wave.echoB} />
+                          <path className="dk-stem-wave__echo-a" d={wave.echoA} />
+                          <path className="dk-stem-wave__primary" d={wave.primary} />
+                        </svg>
+                      </span>
+
+                      <span className="dk-stem-row__play" aria-hidden="true">
+                        <PlayTriangleIcon width={9} height={9} />
+                      </span>
+                    </button>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           </div>
         </div>
       </section>
@@ -494,7 +604,18 @@ export function DarkroomStory({
                 }}
               >
                 <div className="dk-leica-reticle" />
-                <div className="dk-reticle-chip">
+                <div
+                  className="dk-reticle-chip"
+                  style={
+                    playgroundChip.x < 18
+                      ? { left: 0, transform: playgroundChip.y < 20 ? 'translate(0, 14px)' : 'translate(0, calc(-100% - 14px))' }
+                      : playgroundChip.x > 82
+                        ? { left: 'auto', right: 0, transform: playgroundChip.y < 20 ? 'translate(0, 14px)' : 'translate(0, calc(-100% - 14px))' }
+                        : playgroundChip.y < 20
+                          ? { transform: 'translate(-50%, 14px)' }
+                          : undefined
+                  }
+                >
                   <span className="dk-reticle-dot" />
                   <span>{`${playgroundChip.note} · ${lens.toUpperCase()}`}</span>
                 </div>

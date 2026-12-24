@@ -21,6 +21,68 @@ export interface SpatialSlice {
   saturation: number;
   verticalCentroid: number;
   hex: string;
+  /** Optional Mirage semantic annotations projected from 0-1000 object bboxes */
+  objectTag?: string;
+  materialTag?: string;
+  semanticBoost?: number;
+}
+
+export interface MirageObjectDescription {
+  color?: string;
+  shape?: string;
+  material?: string;
+  state?: string;
+  texture?: string;
+}
+
+export interface MirageObjectDetection {
+  id: number;
+  name: string;
+  /** Normalized integer bounding box [x1, y1, x2, y2] on Mirage's 0-1000 scale */
+  bbox: readonly [number, number, number, number];
+  score: number;
+  position?: string;
+  description?: MirageObjectDescription;
+}
+
+export interface MirageSceneSummary {
+  background?: string;
+  setting?: string;
+  lighting?: string;
+  weather?: string;
+  sky?: string;
+  style?: string;
+  timeOfDay?: string;
+}
+
+export interface MirageSemanticRecord {
+  scene: MirageSceneSummary;
+  objects: MirageObjectDetection[];
+  latencyMs: number;
+  engineVersion?: string;
+}
+
+export type MirageStatus =
+  | 'idle'
+  | 'loading'
+  | 'analyzing'
+  | 'ready'
+  | 'degraded'
+  | 'unavailable';
+
+export interface SemanticFusionSummary {
+  record: MirageSemanticRecord;
+  spaceTag: 'vast' | 'balanced' | 'intimate';
+  moodBias: number;
+  materialWeights: Record<StemRole, number>;
+  autoTitle: string;
+  objectCount: number;
+}
+
+export interface CompactSemanticMetadata {
+  autoTitle?: string;
+  sceneMood?: string;
+  objects?: string[];
 }
 
 export interface AcousticRecipe {
@@ -36,6 +98,7 @@ export interface AcousticRecipe {
   bpm?: number;
   lens?: AcousticLens;
   slices?: SpatialSlice[];
+  semantic?: CompactSemanticMetadata;
 }
 
 export interface ImageAnalysisResult {
@@ -50,6 +113,8 @@ export interface ImageAnalysisResult {
   rgbGrid: Uint8Array;
   dominantAccentHex: string;
   kelvinEstimate: number;
+  /** Populated once Cactus Mirage WASM completes semantic fusion alongside optical math */
+  semantic?: SemanticFusionSummary;
 }
 
 export interface PixelProbeSample {
@@ -62,6 +127,9 @@ export interface PixelProbeSample {
   hex: string;
   midiNote: number;
   noteName: string;
+  /** Mirage semantic object and material under the probe reticle, if any */
+  objectName?: string;
+  material?: string;
 }
 
 export interface PostcardRecord {

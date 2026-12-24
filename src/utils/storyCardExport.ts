@@ -170,16 +170,12 @@ function wrapCaptionLines(
   return lines.slice(0, maxLines);
 }
 
+import { ensureCanvasFonts } from './canvasFonts';
+
 export async function renderStoryCardPng(
   options: StoryCardOptions
 ): Promise<Blob> {
-  if (typeof document !== 'undefined' && 'fonts' in document) {
-    try {
-      await document.fonts.ready;
-    } catch {
-      // Proceed cleanly with system fallback fonts if font loading fails
-    }
-  }
+  await ensureCanvasFonts();
 
   const img = await loadImage(options.imageSrc);
   const canvas = document.createElement('canvas');

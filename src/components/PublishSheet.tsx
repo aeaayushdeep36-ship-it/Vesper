@@ -9,6 +9,7 @@ import {
   recordAudiovisualClip,
   VIDEO_EXPORT_DURATION_SEC,
 } from '../utils/videoExport';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import {
   CheckHairlineIcon,
   CloseHairlineIcon,
@@ -19,6 +20,7 @@ import {
 } from './Icons';
 
 const MAX_CAPTION_LENGTH = 60;
+const MAX_CLOUD_IMAGE_BYTES = 150 * 1024;
 
 export interface StudioPhotoState {
   dataUrl: string;
@@ -29,6 +31,7 @@ export interface StudioPhotoState {
   byteSize: number;
   width: number;
   height: number;
+  exceedsCloudLimit?: boolean;
 }
 
 export interface PublishSheetProps {
@@ -48,8 +51,8 @@ export function PublishSheet({
   onPublished,
   onNotify,
 }: PublishSheetProps): JSX.Element | null {
+  const sheetRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const returnFocusRef = useRef<HTMLElement | null>(null);
   const videoAbortRef = useRef<AbortController | null>(null);
 
   const [isPublishing, setIsPublishing] = useState<boolean>(false);
@@ -67,25 +70,19 @@ export function PublishSheet({
     typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   const canExportVideo = isVideoExportSupported();
 
+  const handleRequestClose = (): void => {
+    videoAbortRef.current?.abort();
+    onClose();
+  };
+
+  useFocusTrap(sheetRef, open, handleRequestClose);
+
   useEffect(() => {
     if (!open) {
       return;
     }
-    returnFocusRef.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
     setError(null);
     setCopied(false);
-
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        videoAbortRef.current?.abort();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
     const focusTimer = window.setTimeout(() => {
       if (!photo.publishedId) {
         inputRef.current?.focus();
@@ -93,13 +90,10 @@ export function PublishSheet({
     }, 60);
 
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
       window.clearTimeout(focusTimer);
       videoAbortRef.current?.abort();
-      returnFocusRef.current?.focus();
-      returnFocusRef.current = null;
     };
-  }, [open, onClose, photo.publishedId]);
+  }, [open, photo.publishedId]);
 
   if (!open) {
     return null;
@@ -111,8 +105,11 @@ export function PublishSheet({
   const handlePublish = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     if (isPublishing) return;
-    if (photo.byteSize > 150 * 1024) {
-      setError('This photo is over 150 KB for cloud links. You can still export WAV, PNG, or video locally.');
+    if (photo.exceedsCloudLimit || photo.byteSize > MAX_CLOUD_IMAGE_BYTES) {
+      const kb = Math.round(photo.byteSize / 1024);
+      setError(
+        `Compressed to ${kb} KB (cloud link limit is 150 KB). Local WAV, PNG, and video exports still work.`
+      );
       return;
     }
     setIsPublishing(true);
@@ -131,22 +128,45 @@ export function PublishSheet({
 
       if (!response.ok) {
         let errCode = '';
+        let retryAfterSec = 0;
         try {
-          const parsed = (await response.json()) as { error?: unknown };
+          const parsed = (await response.json()) as {
+            error?: unknown;
+            retryAfterSec?: unknown;
+          };
           if (typeof parsed.error === 'string') {
             errCode = parsed.error;
+          }
+          if (
+            typeof parsed.retryAfterSec === 'number' &&
+            Number.isFinite(parsed.retryAfterSec)
+          ) {
+            retryAfterSec = Math.max(1, Math.ceil(parsed.retryAfterSec));
           }
         } catch {
           // Ignore JSON parse errors
         }
         if (response.status === 429) {
-          throw new Error('Too many postcards published right now. Please wait a moment.');
+          const waitMsg =
+            retryAfterSec > 0
+              ? ` Please wait ${retryAfterSec}s.`
+              : ' Please wait a moment.';
+          throw new Error(`Too many postcards published right now.${waitMsg}`);
         }
         if (response.status === 413) {
-          throw new Error('Photo exceeded the 150 KB storage limit. Try another image.');
+          if (errCode === 'image_too_large') {
+            throw new Error(
+              'Compressed image exceeded the 150 KB storage limit. Local exports still work.'
+            );
+          }
+          throw new Error(
+            'Postcard payload exceeded the 320 KB server limit (image + metadata).'
+          );
         }
         throw new Error(
-          errCode ? `Could not publish (${errCode}).` : 'Could not publish this postcard.'
+          errCode
+            ? `Could not publish (${errCode}).`
+            : 'Could not publish this postcard.'
         );
       }
 
@@ -283,10 +303,12 @@ export function PublishSheet({
       }}
     >
       <div
+        ref={sheetRef}
         className="vesper-sheet"
         role="dialog"
         aria-modal="true"
         aria-labelledby="vesper-sheet-title"
+        tabIndex={-1}
       >
         <div className="vesper-sheet__handle" aria-hidden="true" />
 

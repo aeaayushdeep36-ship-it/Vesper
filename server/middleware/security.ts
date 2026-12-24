@@ -34,12 +34,13 @@ export function securityHeaders(
     'Content-Security-Policy',
     [
       "default-src 'self'",
-      "script-src 'self'",
+      "script-src 'self' 'wasm-unsafe-eval' blob:",
+      "worker-src 'self' blob:",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
       "img-src 'self' data: blob:",
       "media-src 'self' blob:",
-      "connect-src 'self'",
+      "connect-src 'self' blob:",
       "frame-ancestors 'self' https: http://localhost:*",
       "base-uri 'self'",
       "object-src 'none'",
@@ -121,13 +122,20 @@ export function createRateLimiter(rules: readonly RateRule[]) {
   };
 }
 
+function parsePositiveIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || !/^\d+$/.test(raw)) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return parsed > 0 ? parsed : fallback;
+}
+
 export const publishRateLimiter = createRateLimiter([
-  { windowMs: 60 * 1000, maxRequests: 3 },
-  { windowMs: 60 * 60 * 1000, maxRequests: 10 },
+  { windowMs: 60 * 1000, maxRequests: parsePositiveIntEnv('RATE_LIMIT_PER_MIN', 20) },
+  { windowMs: 60 * 60 * 1000, maxRequests: parsePositiveIntEnv('RATE_LIMIT_PER_HOUR', 100) },
 ]);
 
 export const readRateLimiter = createRateLimiter([
-  { windowMs: 60 * 1000, maxRequests: 120 },
+  { windowMs: 60 * 1000, maxRequests: parsePositiveIntEnv('READ_RATE_LIMIT_PER_MIN', 180) },
 ]);
 
 export function isValidPostcardId(id: string): boolean {
@@ -267,7 +275,7 @@ function validateSlices(raw: unknown): AcousticRecipe['slices'] | undefined {
     ) {
       return undefined;
     }
-    out.push({
+    const sliceOut: NonNullable<AcousticRecipe['slices']>[number] = {
       index: i,
       luminance,
       warmth,
@@ -276,13 +284,60 @@ function validateSlices(raw: unknown): AcousticRecipe['slices'] | undefined {
       saturation,
       verticalCentroid,
       hex: item.hex.toUpperCase(),
-    });
+    };
+    if (typeof item.objectTag === 'string') {
+      const tag = sanitizePlainText(item.objectTag, 32);
+      if (tag) sliceOut.objectTag = tag;
+    }
+    if (typeof item.materialTag === 'string') {
+      const mat = sanitizePlainText(item.materialTag, 32);
+      if (mat) sliceOut.materialTag = mat;
+    }
+    const boost = clampFinite(item.semanticBoost, 0, 0.35);
+    if (boost !== null) {
+      sliceOut.semanticBoost = boost;
+    }
+    out.push(sliceOut);
   }
   return out;
 }
 
+function sanitizePlainText(raw: unknown, maxLen: number): string {
+  if (typeof raw !== 'string') return '';
+  return stripControlAndBidiChars(raw).replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+function hasUnsafeKey(obj: Record<string, unknown>): boolean {
+  return (
+    Object.prototype.hasOwnProperty.call(obj, '__proto__') ||
+    Object.prototype.hasOwnProperty.call(obj, 'constructor') ||
+    Object.prototype.hasOwnProperty.call(obj, 'prototype')
+  );
+}
+
+function validateSemanticMetadata(
+  raw: unknown
+): AcousticRecipe['semantic'] | undefined {
+  if (!isPlainObject(raw) || hasUnsafeKey(raw)) return undefined;
+  const out: NonNullable<AcousticRecipe['semantic']> = {};
+  const autoTitle = sanitizePlainText(raw.autoTitle, 80);
+  if (autoTitle) out.autoTitle = autoTitle;
+  const sceneMood = sanitizePlainText(raw.sceneMood, 40);
+  if (sceneMood) out.sceneMood = sceneMood;
+  if (Array.isArray(raw.objects)) {
+    const objects: string[] = [];
+    for (const entry of raw.objects) {
+      if (objects.length >= 12) break;
+      const cleaned = sanitizePlainText(entry, 32);
+      if (cleaned) objects.push(cleaned);
+    }
+    if (objects.length > 0) out.objects = objects;
+  }
+  return out.autoTitle || out.sceneMood || out.objects ? out : undefined;
+}
+
 export function validateRecipe(raw: unknown): AcousticRecipe | null {
-  if (!isPlainObject(raw)) {
+  if (!isPlainObject(raw) || hasUnsafeKey(raw)) {
     return null;
   }
 
@@ -376,6 +431,11 @@ export function validateRecipe(raw: unknown): AcousticRecipe | null {
   const slices = validateSlices(raw.slices);
   if (slices) {
     result.slices = slices;
+  }
+
+  const semantic = validateSemanticMetadata(raw.semantic);
+  if (semantic) {
+    result.semantic = semantic;
   }
 
   return result;

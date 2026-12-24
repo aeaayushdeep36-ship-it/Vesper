@@ -1,0 +1,8 @@
+{
+  "engineVersion": "4.2.2",
+  "model": "Cactus-Compute/mirage",
+  "weightsFile": "mirage.cact",
+  "wasmFile": "cactus.wasm",
+  "glueFile": "cactus.js",
+  "weightsBytes": 21611043
+}

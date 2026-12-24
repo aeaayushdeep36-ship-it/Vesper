@@ -21,6 +21,15 @@ export interface SpatialSlice {
   saturation: number;
   verticalCentroid: number;
   hex: string;
+  objectTag?: string;
+  materialTag?: string;
+  semanticBoost?: number;
+}
+
+export interface CompactSemanticMetadata {
+  autoTitle?: string;
+  sceneMood?: string;
+  objects?: string[];
 }
 
 export interface AcousticRecipe {
@@ -36,6 +45,7 @@ export interface AcousticRecipe {
   bpm?: number;
   lens?: AcousticLens;
   slices?: SpatialSlice[];
+  semantic?: CompactSemanticMetadata;
 }
 
 export interface PostcardRecord {

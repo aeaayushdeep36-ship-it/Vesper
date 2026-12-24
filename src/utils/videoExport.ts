@@ -2,6 +2,7 @@ import { formatKeySignature } from '../audio/scales';
 import { soundEngine, SPATIAL_LOOP_DURATION_SEC } from '../audio/soundEngine';
 import type { AcousticRecipe } from '../types/postcard';
 import { computeCoverCropRect } from './storyCardExport';
+import { ensureCanvasFonts } from './canvasFonts';
 
 export const VIDEO_EXPORT_WIDTH = 1080;
 export const VIDEO_EXPORT_HEIGHT = 1920;
@@ -206,7 +207,7 @@ function drawExportFrame(
   ctx.stroke();
 
   ctx.fillStyle = '#F4F1EA';
-  ctx.font = '300 50px "Cormorant Garamond", Georgia, serif';
+  ctx.font = '400 50px "Instrument Serif", Georgia, serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   const cleanCaption = caption.trim() || 'Untitled light.';
@@ -231,6 +232,8 @@ export async function recordAudiovisualClip(
   if (!mimeType) {
     throw new Error('Video recording is not supported in this browser.');
   }
+
+  await ensureCanvasFonts();
 
   const durationSec = options.durationSec ?? VIDEO_EXPORT_DURATION_SEC;
   const img = await loadImageForExport(options.imageSrc);
@@ -287,10 +290,54 @@ export async function recordAudiovisualClip(
     canvasStream.getTracks().forEach((t) => t.stop());
   };
 
+  let wakeLock: { release?: () => Promise<void> } | null = null;
+  try {
+    const wl = (navigator as unknown as {
+      wakeLock?: { request?: (t: 'screen') => Promise<{ release?: () => Promise<void> }> };
+    }).wakeLock;
+    if (wl?.request) {
+      wakeLock = await wl.request('screen');
+    }
+  } catch {
+    // Wake Lock unsupported or denied
+  }
+
+  const releaseWakeLock = (): void => {
+    if (wakeLock?.release) {
+      void wakeLock.release().catch(() => undefined);
+      wakeLock = null;
+    }
+  };
+
   return new Promise<VideoExportResult>((resolve, reject) => {
-    const handleAbort = (): void => {
+    let settled = false;
+    const cleanupListeners = (): void => {
+      options.signal?.removeEventListener('abort', handleAbort);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handleVisibility);
+      releaseWakeLock();
+    };
+
+    const fail = (err: Error): void => {
+      if (settled) return;
+      settled = true;
+      cleanupListeners();
       stopAll();
-      reject(new Error('Video export cancelled.'));
+      reject(err);
+    };
+
+    const handleAbort = (): void => {
+      fail(new Error('Video export cancelled.'));
+    };
+
+    const handleVisibility = (): void => {
+      if (document.visibilityState === 'hidden') {
+        fail(
+          new Error(
+            'Export paused because the tab was hidden. Keep this tab open and try again.'
+          )
+        );
+      }
     };
 
     if (options.signal?.aborted) {
@@ -298,6 +345,8 @@ export async function recordAudiovisualClip(
       return;
     }
     options.signal?.addEventListener('abort', handleAbort, { once: true });
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handleVisibility);
 
     recorder.ondataavailable = (ev: BlobEvent) => {
       if (ev.data && ev.data.size > 0) {
@@ -306,20 +355,19 @@ export async function recordAudiovisualClip(
     };
 
     recorder.onerror = () => {
-      options.signal?.removeEventListener('abort', handleAbort);
-      stopAll();
-      reject(new Error('Video encoder failed during recording.'));
+      fail(new Error('Video encoder failed during recording.'));
     };
 
     recorder.onstop = () => {
-      options.signal?.removeEventListener('abort', handleAbort);
+      cleanupListeners();
       canvasStream.getTracks().forEach((t) => t.stop());
-      if (options.signal?.aborted) {
+      if (settled || options.signal?.aborted) {
         return;
       }
+      settled = true;
       const actualMime = recorder.mimeType || mimeType;
       const blob = new Blob(chunks, { type: actualMime });
-      if (blob.size < 4096) {
+      if (blob.size < 10_000) {
         reject(new Error('Recorded video was empty; use PNG + WAV fallback.'));
         return;
       }
@@ -353,7 +401,7 @@ export async function recordAudiovisualClip(
       rafId = window.requestAnimationFrame(renderLoop);
     };
 
-    recorder.start(250);
+    recorder.start(1000);
     renderLoop();
   });
 }
